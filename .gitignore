@@ -1,0 +1,9 @@
+.env
+/data/
+
+public-seller/data
+public-seller/img
+public-seller/vendor
+public-seller/js/core.js
+public-seller/js/api.js
+/seed/

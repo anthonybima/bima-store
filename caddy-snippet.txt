@@ -1,0 +1,5 @@
+
+shop.bimabearing.cloud, seller.bimabearing.cloud {
+	encode zstd gzip
+	reverse_proxy bima-store:3000
+}

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<title>Bima Bearing Group Store</title>
+<meta name="description" content="Suku cadang mobil, truk dan motor dari Bima Bearing Group Surabaya: bearing, rem, kopling, piston, oil seal. Klik bagian mobil 3D atau cari nomor part.">
+<link rel="icon" href="img/icon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="store.css"><link rel="preload" href="data/catalog.json" as="fetch" crossorigin>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/controls/OrbitControls.js":"/vendor/three/OrbitControls.js","three/addons/environments/RoomEnvironment.js":"/vendor/three/RoomEnvironment.js"}}</script>
+</head><body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#shop" aria-label="Bima Bearing Group"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="#17152B" stroke-width="5"/><circle cx="20" cy="20" r="7" fill="none" stroke="#5B45F0" stroke-width="4"/><g id="balls" fill="#5B45F0"></g></svg><span>Bima Bearing <b>Group</b></span></a>
+    <form class="search" role="search" id="sf"><svg class="i"><use href="#i-search"/></svg><input id="q" type="search" autocomplete="off" enterkeyhint="search"></form>
+    <nav class="x-links">
+      <a href="#orders"><svg class="i"><use href="#i-box"/></svg><span data-t="Pesanan|Orders"></span></a>
+      <a href="#favorites"><svg class="i"><use href="#i-heart"/></svg><span data-t="Favorit|Favourites"></span></a>
+      <a href="#cart" class="cartl"><svg class="i"><use href="#i-basket"/></svg><em id="cn" hidden></em><span data-t="Keranjang|Cart"></span></a>
+      <a href="#account"><svg class="i"><use href="#i-user"/></svg><span data-t="Akun|Account"></span></a>
+      <button id="lang" type="button" class="lang"></button>
+    </nav>
+  </header>
+  <main>
+    <section id="v-shop">
+      <div class="pills" id="cats" role="group"></div>
+      <section class="carband" aria-labelledby="ch">
+        <div class="carh"><h1 id="ch" data-t="Klik bagian mobil, temukan suku cadangnya|Click a part of the car to find its spares"></h1><button type="button" id="carx" class="ghost"></button></div>
+        <div id="car"><p class="wait" data-t="Memuat model 3D…|Loading the 3D model…"></p></div>
+      </section>
+      <section class="etal" aria-labelledby="eh"><div class="bh"><h2 id="eh" data-t="Etalase merek|Shop by brand"></h2><a href="#brands" data-t="Semua merek|All brands"></a></div><div class="etg" id="etl"></div></section>
+      <div class="cols">
+        <aside id="side">
+          <div class="box"><div class="bh"><h2 data-t="Rentang harga|Price range"></h2><button type="button" class="rs" id="pr"></button></div><p class="mut" id="med"></p>
+            <div class="hist" id="hist"></div><div class="rng"><i id="fill"></i><input type="range" id="lo" min="0" max="100" value="0"><input type="range" id="hi" min="0" max="100" value="100"></div><div class="rv"><span id="lov"></span><span id="hiv"></span></div></div>
+          <div class="box"><div class="bh"><h2><label for="mk" data-t="Kendaraan|Vehicle"></label></h2></div><select id="mk"></select></div>
+          <div class="box"><div class="bh"><h2 data-t="Merek|Brand"></h2><button type="button" class="rs" id="br"></button></div><div id="brands"></div><button type="button" class="more" id="bm"></button></div>
+          <div class="box"><div class="bh"><h2 data-t="Tampilkan|Show"></h2></div><label class="ck"><span data-t="Hanya yang ada harga|Only items with a price"></span><input type="checkbox" id="op"></label></div>
+          <div class="box"><h2 data-t="Pengiriman|Delivery options"></h2><div class="seg" id="dl"></div></div>
+        </aside>
+        <div class="res"><div class="bar"><p id="cnt" role="status"></p><button type="button" id="fb" class="ghost"></button><label class="sr" for="sort" data-t="Urutkan|Sort"></label><select id="sort"></select></div>
+          <div class="grid" id="grid"></div><button type="button" id="moreb" class="x-btn x-wide" hidden></button></div>
+      </div>
+    </section>
+    <section id="v-page" hidden></section>
+  </main>
+</div>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9zM3.5 7.5 12 12l8.5-4.500M12 12v9"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S3.5 15 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11z"/></symbol>
+<symbol id="i-basket" viewBox="0 0 24 24"><path d="M3 10h18l-1.8 9.500H4.800zM7.5 10 10 4M16.5 10 14 4M9.5 13.500v3M14.5 13.500v3"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 20l1.3-4A8 8 0 1 1 8.5 19z"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.500c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-car" viewBox="0 0 24 24"><path d="M3.5 16.500v-4L6 7h12l2.5 5.500v4zM3.5 12.500h17M6 16.500V19M18 16.500V19"/></symbol>
+</defs></svg>
+<script type="module" src="js/store.js"></script>
+</body></html>

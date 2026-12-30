@@ -1,0 +1,40 @@
+# Hostinger VPS project "bima-store". Same pattern as the other sites: the code is fetched from the public GitHub repo,
+# the stock in it (seed.enc) is encrypted and opens with SEED_KEY, and the Caddy proxy (project finplan) forwards both subdomains to bima-store:3000.
+services:
+  bima-store:
+    image: node:22-alpine
+    container_name: bima-store
+    restart: unless-stopped
+    environment:
+      REPO: anthonybima/bima-store
+      BRANCH: main
+      SEED_KEY: ${SEED_KEY}
+      SHOP_HOST: shop.bimabearing.cloud
+      SELLER_HOST: seller.bimabearing.cloud
+      TRUST_PROXY: "1"
+      PORT: "3000"
+      DATA_DIR: /data
+      TZ: Asia/Jakarta
+      SELLER_USER: ${SELLER_USER:-}
+      SELLER_PASSWORD: ${SELLER_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      WA_PHONE_ID: ${WA_PHONE_ID:-}
+      WA_TOKEN: ${WA_TOKEN:-}
+      WA_TEMPLATE: ${WA_TEMPLATE:-}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e; rm -rf /app && mkdir /app && cd /app
+        wget -qO- "https://codeload.github.com/$$REPO/tar.gz/refs/heads/$$BRANCH" | tar xz --strip-components=1
+        node tools/sync.mjs; exec node server.js
+    volumes:
+      - bima_store:/data
+    networks: [web]
+volumes:
+  bima_store:
+networks:
+  web:
+    external: true
+    name: finplan_default

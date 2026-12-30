@@ -1,0 +1,24 @@
+services:
+  shop:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      PORT: "3000"
+      TRUST_PROXY: "1"
+      SEED_DIR: /seed
+    volumes:
+      - data:/data
+      - ./seed:/seed:ro
+    expose:
+      - "3000"
+    networks:
+      - proxy
+
+volumes:
+  data:
+
+networks:
+  proxy:
+    external: true
