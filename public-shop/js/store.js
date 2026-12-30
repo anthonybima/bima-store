@@ -54,11 +54,11 @@ function vehicle() { // filter column
 // step 1 choose the car, step 2 choose the part on the 3D car
 const folded = () => $('.carband').classList.contains('fold');
 function stage() {
-  const m = model(), parts = m || skipped || !D.models.length; $('.carband').classList.toggle('parts', !!parts);
+  const ready = D.items.length > 0, m = model(), parts = ready && (m || skipped || !D.models.length); $('.carband').classList.toggle('parts', !!parts);
   $('#steps').innerHTML = [[t('Pilih mobil', 'Choose the car'), !parts], [t('Pilih bagian', 'Choose the part'), parts]].map(([l, on], k) => `<li${on ? ' aria-current="step"' : ''}><i>${k + 1}</i>${l}</li>`).join('');
   $('#ch').textContent = m ? `${m.make} ${m.name.replace(m.make + ' ', '')}` : parts ? t('Klik bagian mobil, temukan suku cadangnya', 'Click a part of the car to find its spares') : t('Mobil apa yang Anda pakai?', 'Which car do you drive?');
-  $('#cara').innerHTML = `${folded() ? '' : (m ? yearSel('c-year') + typeSel('c-type') : '') + (parts && D.models.length ? `<button type="button" class="ghost" data-repick>${ico('car')}${m ? t('Ganti mobil', 'Change car') : t('Pilih mobil', 'Choose a car')}</button>` : D.models.length ? `<button type="button" class="ghost" data-skip>${t('Lewati, semua mobil', 'Skip, all cars')}</button>` : '')}<button type="button" class="ghost" data-fold aria-expanded="${!folded()}">${folded() ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}</button>`;
-  $('#pick').innerHTML = parts || folded() ? '' : picker(); if (parts && !folded()) { loadCar(); car?.resize() } }
+  $('#cara').innerHTML = `${folded() ? '' : (m ? yearSel('c-year') + typeSel('c-type') : '') + (parts && D.models.length ? `<button type="button" class="ghost" data-repick>${ico('car')}${m ? t('Ganti mobil', 'Change car') : t('Pilih mobil', 'Choose a car')}</button>` : ready && D.models.length ? `<button type="button" class="ghost" data-skip>${t('Lewati, semua mobil', 'Skip, all cars')}</button>` : '')}<button type="button" class="ghost" data-fold aria-expanded="${!folded()}">${folded() ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}</button>`;
+  $('#pick').innerHTML = parts || folded() ? '' : ready ? picker() : `<div class="mods">${'<div class="sk"></div>'.repeat(20)}</div>`; if (parts && !folded()) { loadCar(); car?.resize() } }
 function modelBars(make, q) { const n = countModels(shown0()), Q = q.toUpperCase(), L = D.models.map((m, k) => [m, n[k]]).filter(([m, c]) => c && (Q ? `${m.make} ${m.name}`.toUpperCase().replace(/-/g, '').includes(Q.replace(/-/g, '')) : m.make === make)).sort((a, b) => b[1] - a[1]), top = L[0]?.[1] || 1;
   return L.length ? L.map(([m, c]) => `<button type="button" data-model="${esc(m.key)}"><b>${esc(m.name)}${Q ? ` <small>${esc(m.make)}</small>` : ''}</b><span>${num(c)}</span><i style="width:${Math.max(3, c / top * 100)}%"></i></button>`).join('') : `<p class="mut">${t('Model tidak ditemukan', 'No model found')}</p>` }
 function makeList() { const n = countModels(shown0()), c = {}; D.models.forEach((m, k) => c[m.make] = (c[m.make] || 0) + n[k]); return Object.entries(c).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(x => x[0]) }
@@ -100,7 +100,7 @@ function range() { $('#lo').value = F.lo; $('#hi').value = F.hi; const f = $('#f
 function setCat(k, fromCar) { F.cat = F.cat === k && !fromCar ? '' : k; refresh(); car?.focus(F.cat || null); if (fromCar && F.cat) toResults() }
 const toResults = () => setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60);
 function catCounts() { const c = {}; for (const i of pass('cat')) c[i.cat] = (c[i.cat] || 0) + 1; return c }
-function pills() { const c = catCounts(); car?.setCounts(c); $('#cats').innerHTML = [['', 'Semua kategori', 'All categories'], ...CATS].map(([k, a, b]) => `<button type="button" data-cat="${k}" aria-pressed="${F.cat === k}"${k && !c[k] ? ' class="zero"' : ''}>${t(a, b)}${k ? ` <small>${num(c[k] || 0)}</small>` : ''}</button>`).join('') }
+function pills() { const c = catCounts(); car?.setCounts(c); $('#cats').innerHTML = [['', 'Semua kategori', 'All categories'], ...CATS].map(([k, a, b]) => `<button type="button" data-cat="${k}" aria-pressed="${F.cat === k}"${k && !c[k] && D.items.length ? ' class="zero"' : ''}>${t(a, b)}${k && D.items.length ? ` <small>${num(c[k] || 0)}</small>` : ''}</button>`).join('') }
 
 // ---------- 3D car, loaded after the shop is usable
 async function loadCar() {

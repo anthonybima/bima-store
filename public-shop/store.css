@@ -88,3 +88,4 @@ form.co{align-items:end}.co select{border-radius:16px;height:48px;width:100%;mar
 @media(max-width:560px){#pick{padding:14px 16px 18px}.mods{grid-template-columns:repeat(2,minmax(0,1fr))}#pick .mods{max-height:330px}.cara select{flex:1 1 130px;padding-left:14px}.x-links a{padding:10px 8px}}
 @media(min-width:1101px){.search{flex-basis:170px}.top{gap:16px}.x-links{gap:0}.x-links a{padding:10px}}
 @media(max-width:560px){.cara .ghost{padding:10px 14px}}
+#pick .sk{height:54px;border-radius:16px}
