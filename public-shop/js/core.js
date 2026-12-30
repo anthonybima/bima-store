@@ -20,7 +20,6 @@ export const CATS = [
   ['cool', 'Pendingin, belt & BBM', 'Cooling, belts & fuel'], ['seal', 'Oil seal', 'Oil seals'], ['body', 'Filter, kabel & body', 'Filters, cables & body'],
 ];
 export const catName = k => { const c = CATS.find(c => c[0] === k); return c ? t(c[1], c[2]) : k };
-export const MAKES = ['Toyota', 'Mitsubishi', 'Suzuki', 'Honda', 'Daihatsu', 'Isuzu', 'Nissan', 'Hyundai', 'Hino', 'Mazda', 'Ford', 'Kia', 'Chevrolet', 'Wuling', 'Yamaha'];
 const LOGOS = new Set('555 aisan aisin akebono art asb bando bbc bensco bosch brinton btk carshow chinden ctr daido daikin denso dyg eiko fbj fcc fim fyh gates ginseng gmb gns gp hdk hitec hkt iko ina iyo jck kamakura kgw kinei kitano kkk knorr konokia koyo kto kyosan laisin lucas luk masano mec monroe mrk nachi napco national nck new-era nis nissei nissin nkn nok npr npw nsk nsm ntn orca ori-plus pogine prima rbi rc rik rocky sakura sam sanwa sanyco sbm sea-master seiken seiwa taiho takara tama tcic tdk te teikin teishin tlc toa top tp trim trivindo trw tto turbo unifar urawa usi valeo voc yamakawa ybk yec'.split(' ')); // file names in img/b, = ERP brand in lower case, spaces as -
 export const logo = b => { const f = b.toLowerCase().replace(/ /g, '-'); return LOGOS.has(f) ? `img/b/${f}.webp` : '' };
 export const STATUS = { // order status key: [id, en]
@@ -28,16 +27,26 @@ export const STATUS = { // order status key: [id, en]
   shipped: ['Dikirim', 'Shipped'], done: ['Selesai', 'Completed'], cancelled: ['Dibatalkan', 'Cancelled'],
 };
 
-// ---- catalogue. item: {c code, name, brand, type, title, oem, app, unit, cat, base Shopee price, price current, stock, shop, pid, ill, mk, pn photo number (0 = none), hide, img, hay}
-export const D = { items: [], by: new Map(), asof: '2026-11-13', priceAsof: '2026-12-30' };
+// ---- catalogue. item: {c code, name, brand, type, title, oem, app, unit, cat, base Shopee price, price current, stock, shop, pid, ill, mk, pn photo number (0 = none), fits [[model index, from, to, note]], hide, img, hay}
+export const D = { items: [], by: new Map(), models: [], asof: '2026-11-13', priceAsof: '2026-12-30' };
 const small = new Set(['CV', 'IC', 'AC', 'A/C', 'CM', 'CO', 'BMC', 'TMC', 'CDI', 'ABS', 'V-BELT', 'JP', 'W/CYL', 'CVT', 'PTO', 'RH', 'LH', 'ASSY', 'O-RING']);
 const title = s => s.replace(/(\w{3,})\s*\/\s*(\w{3,})/g, '$1 / $2').replace(/(\w)\(/g, '$1 (').split(' ').map(w => small.has(w) ? w : w.replace(/[A-Z][A-Z']*/g, (m, i) => m[0] + m.slice(1).toLowerCase())).join(' ');
 export async function loadCatalog() {
+  const cars = fetch('data/cars.json').then(r => r.ok ? r.json() : null).catch(() => null); // the shop also works without the car lists
   const r = await fetch('data/catalog.json'); if (!r.ok) throw new Error('catalog ' + r.status);
-  D.items = (await r.json()).map(a => { const [c, name, brand, type, oem, app, unit, cat, base, stock, shop, pid, ill, mk, pn = 0] = a;
-    return { c, name, brand, type, title: title(type), oem, app, unit, cat, base, price: base, stock, shop, pid, ill, mk, pn, hide: false, img: '', hay: `${c} ${name} ${oem} ${type} ${app} ${brand}`.toUpperCase() } });
+  D.items = (await r.json()).map(a => { const [c, name, brand, type, oem, app, unit, cat, base, stock, shop, pid, ill, , pn = 0] = a;
+    return { c, name, brand, type, title: title(type), oem, app, unit, cat, base, price: base, stock, shop, pid, ill, pn, fits: [], hide: false, img: '', hay: `${c} ${name} ${oem} ${type} ${app} ${brand}`.toUpperCase() } });
   for (const i of D.items) D.by.set(i.c, i);
+  const c = await cars; if (!c) return; D.models = c.models.map(([make, name, kind]) => ({ make, name, kind, key: make + '|' + name }));
+  for (const [code, F] of Object.entries(c.fits)) { const i = D.by.get(code); if (i) for (let k = 0; k < F.length; k += 4) i.fits.push([F[k], F[k + 1], F[k + 2], c.notes[F[k + 3]]]) }
 }
+// ---- cars. A fit is [model index, first year (0 = not stated), last year (9999 = still made), note from the ERP text]
+export const fitYears = ([, a, b]) => !a ? '' : b === 9999 ? `${a}–${t('sekarang', 'now')}` : a === b ? `${a}` : `${a}–${b}`;
+export const noteText = n => n.replace(/[A-Z]{4,}|\b(?:ALL|NEW|OLD|DSL|BSN)\b/g, w => ({ DSL: 'Diesel', BSN: t('Bensin', 'Petrol') })[w] || w[0] + w.slice(1).toLowerCase());
+// the types a note names: generation, chassis or engine code, engine size, fuel
+export const fitTypes = n => [...new Set(n.match(/(?:ALL|GRAND) NEW|\bNEW\b|\bOLD\b|\b(?:[A-Z]{1,4}-?\d{1,3}[A-Z]{0,2}|\d[A-Z]{1,2}\d{0,2}|\d\.\d|EURO ?\d|DSL|DIESEL|BENSIN|BSN|TURBO|INTERCOOLER|TOURING|KAPSUL|REBORN|DLX|EXTRA)\b/g) || [])].map(x => ({ DIESEL: 'DSL', BSN: 'BENSIN' })[x] || x);
+/** Items per model index, for the items given. */
+export const countModels = items => { const n = Array(D.models.length).fill(0); for (const i of items) for (const m of new Set(i.fits.map(f => f[0]))) n[m]++; return n };
 export const bucket = c => 'b' + (+c.slice(2) % 32);
 // seller overrides: data = {BLxxxxxxx:{p:number|null, hide:bool, img:assetId}}. p null/absent = Shopee price.
 export function applyPrices(data) {

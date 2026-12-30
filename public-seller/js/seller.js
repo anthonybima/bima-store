@@ -1,6 +1,6 @@
 // Seller dashboard ("Dasbor Penjual"). State lives in `S`; `paint()` redraws the open tab; every write goes through `write()`.
 // Money and stock are never optimistic: local state changes only after a write has resolved.
-import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog } from './core.js';
+import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog } from './core.js';
 import { BRANCHES, splitOrder } from './split.js';
 
 const ORDER_ID = /^WEB-[0-9]{6}-[A-Z0-9]{4,8}$/;
@@ -9,7 +9,7 @@ const PAGE = 50, STOCK_DOCS = 6, LIVE_DOCS = 4;
 const BR = Object.keys(BRANCHES);
 const DEL = { __delete__: true };
 const SOLD = ['paid', 'invoiced', 'shipped', 'done'], ALLOCATED = ['invoiced', 'shipped', 'done'];
-const TABS = [['home', 'Ringkasan', 'Overview'], ['orders', 'Pesanan', 'Orders'], ['customers', 'Pelanggan', 'Customers'], ['products', 'Produk & harga', 'Products & prices'], ['stock', 'Stok cabang', 'Branch stock'], ['settings', 'Pengaturan', 'Settings']];
+const TABS = [['home', 'Ringkasan', 'Overview'], ['orders', 'Pesanan', 'Orders'], ['customers', 'Pelanggan', 'Customers'], ['products', 'Produk & harga', 'Products & prices'], ['brands', 'Merek', 'Brands'], ['cars', 'Mobil', 'Cars'], ['stock', 'Stok cabang', 'Branch stock'], ['settings', 'Pengaturan', 'Settings']];
 const FLAGS = { cost: ['Harga Shopee di bawah modal', 'Shopee price below cost'], gap: ['Harga Shopee jauh dari harga online', 'Shopee price far from online price'], multi: ['Harga berbeda antar listing', 'Listings have different prices'], off: ['Produk Shopee sedang tidak ditampilkan', 'Shopee listing is currently not displayed'] };
 const FLAG_SHORT = { cost: ['Di bawah modal', 'Below cost'], gap: ['Harga jauh', 'Price gap'], multi: ['Beda listing', 'Listings differ'], off: ['Tidak tampil', 'Not displayed'] };
 const GENDERS = { m: ['Laki-laki', 'Male'], f: ['Perempuan', 'Female'] };
@@ -181,9 +181,10 @@ export async function mountSeller(root, { db, uid, demo }) {
   const S = {
     tab: 'home', ready: {}, errors: [], stock: Object.create(null), chunkOf: new Map(), stockAsof: '', settings: { prio: [...BR], mode: 'priority' },
     over: Object.create(null), orders: new Map(), customers: new Map(), ostate: new Map(), inv: new Map(), assets: null, downloads: null,
+    b: { q: '' }, v: { q: '' },
     c: { q: '', type: '', gender: '', province: '', sort: 'new', sel: '' },
     o: { status: '', q: '', sel: '', prio: null, mode: '', ask: '', resi: '', busy: '', manual: '' },
-    f: { q: '', cat: '', brand: '', state: '', page: 0, list: [] }, k: { q: '', cat: '', brand: '', page: 0, list: [], open: new Set() },
+    f: { q: '', cat: '', brand: '', model: '', state: '', page: 0, list: [] }, k: { q: '', cat: '', brand: '', model: '', page: 0, list: [], open: new Set() },
     picked: new Set(), scope: 'picked', pending: null, bulkBusy: '', saving: new Set(), imp: null, draft: null, setBusy: false,
   };
   const abort = new AbortController(), unsubs = [], queues = new Map(), parsed = new Map();
@@ -250,17 +251,20 @@ export async function mountSeller(root, { db, uid, demo }) {
   const stateTest = { noprice: i => !(i.price > 0), changed: i => typeof S.over[i.c]?.p === 'number', hidden: i => i.hide, nophoto: i => !photo(i)?.own, cost: i => flagged(i, 'cost'), gap: i => flagged(i, 'gap'), multi: i => flagged(i, 'multi'), off: i => flagged(i, 'off') };
   function refilter(f) {
     const words = f.q.toUpperCase().split(/\s+/).filter(Boolean), test = stateTest[f.state];
-    f.list = D.items.filter(i => (!f.cat || i.cat === f.cat) && (!f.brand || i.brand === f.brand) && (!test || test(i)) && words.every(w => i.hay.includes(w)));
+    f.list = D.items.filter(i => (!f.cat || i.cat === f.cat) && (!f.brand || i.brand === f.brand) && (!f.model || i.fits.some(x => D.models[x[0]].key === f.model)) && (!test || test(i)) && words.every(w => i.hay.includes(w)));
     f.page = Math.min(f.page, Math.max(0, Math.ceil(f.list.length / PAGE) - 1));
   }
   const pageKeys = f => f.list.slice(f.page * PAGE, (f.page + 1) * PAGE).map(i => i.c);
   const pager = (f, name) => { const pages = Math.max(1, Math.ceil(f.list.length / PAGE));
     return `<div class="pager"><span>${num(f.list.length)} ${t('barang', 'items')}</span><div class="row">${btn('page', t('Sebelumnya', 'Previous'), { arg: name + ':-1', off: !f.page, id: name + '-prev' })}<span>${f.page + 1} / ${pages}</span>${btn('page', t('Berikutnya', 'Next'), { arg: name + ':1', off: f.page >= pages - 1, id: name + '-next' })}</div></div>` };
   const brands = [...new Set(D.items.map(i => i.brand))].filter(Boolean).sort();
+  const carModels = countModels(D.items).map((n, k) => ({ ...D.models[k], n })).filter(m => m.n).sort((a, b) => a.key.localeCompare(b.key));
+  const modelOpts = v => `<option value="">${t('Semua mobil', 'All cars')}</option>` + [...new Set(carModels.map(m => m.make))].map(k => `<optgroup label="${esc(k)}">${carModels.filter(m => m.make === k).map(m => `<option value="${esc(m.key)}"${m.key === v ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</optgroup>`).join('');
   const filterBar = (name, withState) => `<div class="filters">
     ${field(name + '-q', t('Cari barang', 'Search items'), `<input id="${name}-q" type="search" data-filter="${name}:q" value="${esc(S[name].q)}" placeholder="${t('Kode, nama, OEM, mobil', 'Code, name, OEM, car')}" autocomplete="off">`, 'grow')}
     ${field(name + '-cat', t('Kategori', 'Category'), `<select id="${name}-cat" data-filter="${name}:cat">${opts([['', t('Semua kategori', 'All categories')], ...CATS.map(c => [c[0], catName(c[0])])], S[name].cat)}</select>`)}
     ${field(name + '-brand', t('Merek', 'Brand'), `<select id="${name}-brand" data-filter="${name}:brand">${opts([['', t('Semua merek', 'All brands')], ...brands.map(b => [b, b])], S[name].brand)}</select>`)}
+    ${field(name + '-model', t('Mobil', 'Car'), `<select id="${name}-model" data-filter="${name}:model">${modelOpts(S[name].model)}</select>`)}
     ${withState ? field(name + '-state', t('Keadaan', 'State'), `<select id="${name}-state" data-filter="${name}:state">${opts(STATES.map(s => [s[0], t(s[1], s[2])]), S[name].state)}</select>`) : ''}</div>`;
 
   // ---- priority control (settings and per order)
@@ -285,6 +289,18 @@ export async function mountSeller(root, { db, uid, demo }) {
       ${card(t('Perlu dicek', 'To check'), flags.length ? `<ul class="links">${flags.map(([f, n]) => `<li><button type="button" data-act="go" data-arg="products:${f}" id="flag-${f}"><span>${tr2(FLAGS[f])}</span>${badge(num(n), 'yellow')}</button></li>`).join('')}</ul>` : empty(t('Tidak ada harga yang perlu dicek.', 'No prices need checking.')))}</div>
       ${card(t('Pesanan terbaru', 'Latest orders'), list.length ? `<ul class="links">${list.slice(0, 5).map(o => orderRow(o, 'last')).join('')}</ul>` : empty(t('Belum ada pesanan. Pesanan dari toko akan muncul di sini.', 'No orders yet. Orders from the shop appear here.')))}`);
   }
+
+  // ==== brands and cars: one row each, press to see its products
+  function groups(kind) {
+    const g = new Map(), add = (key, i) => { const x = g.get(key) || g.set(key, { items: 0, stock: 0, price: 0, photo: 0 }).get(key); x.items++; x.stock += i.stock; x.price += !(i.price > 0); x.photo += !photo(i)?.own };
+    for (const i of D.items) if (kind === 'brand') add(i.brand || '-', i); else for (const m of new Set(i.fits.map(f => D.models[f[0]].key))) add(m, i);
+    return [...g].map(([key, x]) => ({ key, ...x })).sort((a, b) => b.items - a.items);
+  }
+  const shellGroups = kind => el => { const n = kind === 'brand' ? 'b' : 'v';
+    el.innerHTML = `<section class="card"><div class="filters">${field(n + '-q', kind === 'brand' ? t('Cari merek', 'Search brands') : t('Cari mobil', 'Search cars'), `<input id="${n}-q" type="search" data-filter="${n}:q" value="${esc(S[n].q)}" autocomplete="off">`, 'grow')}</div><div data-part="rows"></div></section>` };
+  const paintGroups = kind => el => { const q = S[kind === 'brand' ? 'b' : 'v'].q.toUpperCase(), all = groups(kind), list = all.filter(x => x.key.replace('|', ' ').toUpperCase().includes(q));
+    const name = k => kind === 'brand' ? `${logo(k) ? `<img src="${logo(k)}" alt="" loading="lazy">` : '<i></i>'}<b>${esc(k)}</b>` : `<b>${esc(k.replace('|', ' '))}</b>`;
+    setHTML($('[data-part=rows]', el), `<p class="muted">${num(list.length)} ${kind === 'brand' ? t('merek', 'brands') : t('model mobil', 'car models')}</p><div class="scroll"><table class="tbl groups"><thead><tr><th>${kind === 'brand' ? t('Merek', 'Brand') : t('Mobil', 'Car')}</th><th class="n">${t('Barang', 'Items')}</th><th class="n">${t('Stok', 'Stock')}</th><th class="n">${t('Tanpa harga', 'No price')}</th><th class="n">${t('Tanpa foto asli', 'No real photo')}</th></tr></thead><tbody>${list.map(x => `<tr><td><button type="button" data-act="group" data-arg="${kind}:${esc(x.key)}">${name(x.key)}</button></td><td class="n">${num(x.items)}</td><td class="n">${num(x.stock)}</td><td class="n">${num(x.price)}</td><td class="n">${num(x.photo)}</td></tr>`).join('')}</tbody></table></div>`) };
 
   // ==== orders
   function shellOrders(el) {
@@ -718,8 +734,8 @@ export async function mountSeller(root, { db, uid, demo }) {
   root.innerHTML = `<header><h2>${t('Dasbor Penjual', 'Seller dashboard')}</h2><nav aria-label="${t('Menu penjual', 'Seller menu')}">${TABS.map(([k, id, en]) => `<button type="button" data-act="tab" data-arg="${k}" id="tab-${k}">${t(id, en)}</button>`).join('')}</nav></header>
     <div class="errors"></div><div class="panel"></div><dialog aria-labelledby="ph-title"></dialog>`;
   const panel = $('.panel', root);
-  const SHELL = { orders: shellOrders, customers: shellCustomers, products: shellProducts, stock: shellStock };
-  const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, stock: paintStock, settings: paintSettings };
+  const SHELL = { orders: shellOrders, customers: shellCustomers, products: shellProducts, brands: shellGroups('brand'), cars: shellGroups('model'), stock: shellStock };
+  const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, brands: paintGroups('brand'), cars: paintGroups('model'), stock: paintStock, settings: paintSettings };
   function paint() {
     if (dead) return;
     setHTML($('.errors', root), S.errors.length ? `<p class="alert" role="alert">${S.errors.map(esc).join('<br>')}</p>` : '');
@@ -737,7 +753,8 @@ export async function mountSeller(root, { db, uid, demo }) {
 
   const ACT = {
     tab: show,
-    go: arg => { const [tab, v] = arg.split(':'); if (tab === 'orders') Object.assign(S.o, { status: v, q: '', sel: '' }); else Object.assign(S.f, { q: '', cat: '', brand: '', state: v, page: 0 }); panel.dataset.tab = ''; show(tab) },
+    go: arg => { const [tab, v] = arg.split(':'); if (tab === 'orders') Object.assign(S.o, { status: v, q: '', sel: '' }); else Object.assign(S.f, { q: '', cat: '', brand: '', model: '', state: v, page: 0 }); panel.dataset.tab = ''; show(tab) },
+    group: arg => { const n = arg.indexOf(':'); Object.assign(S.f, { q: '', cat: '', brand: '', model: '', state: '', page: 0, [arg.slice(0, n)]: arg.slice(n + 1) }); panel.dataset.tab = ''; show('products') },
     open: openOrder,
     close: () => { (S.tab === 'customers' ? S.c : S.o).sel = ''; paint() },
     customer: openCustomer,

@@ -225,3 +225,9 @@
 .sp { display: block; background-repeat: no-repeat; background-size: 500% 500%; }
 .seller .sp.thumb { background-color: #fff; background-repeat: no-repeat; background-size: 500% 500%; }
 .seller .sp.current { width: 240px; aspect-ratio: 1; }
+/* brand and car lists */
+.seller .scroll { overflow-x: auto; }
+.seller .groups th.n, .seller .groups td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.seller .groups button { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
+.seller .groups button:hover b { text-decoration: underline; }
+.seller .groups img, .seller .groups i { width: 56px; height: 30px; object-fit: contain; flex: none; }

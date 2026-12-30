@@ -504,6 +504,7 @@ const CSS = `
 .c3l span{min-width:22px;padding:2px 6px;box-sizing:border-box;border-radius:999px;background:#efedfb;color:#4a3bc0;font-size:11px;text-align:center}
 .c3l:hover,.c3l.on{background:#5B45F0;color:#fff}
 .c3l:hover span,.c3l.on span{background:rgba(255,255,255,.22);color:#fff}
+.c3l.none{opacity:.45}
 .c3l:focus-visible{outline:2px solid #5B45F0;outline-offset:2px}`;
 
 function buildOverlay(el, labels, counts, onPick) {
@@ -523,7 +524,7 @@ function buildOverlay(el, labels, counts, onPick) {
     button.append(name, count);
     button.addEventListener('click', () => onPick?.(key));
     root.append(button);
-    return { key, button, line: svgEl('line'), dot: svgEl('circle'), w: 0, h: 0 };
+    return { key, button, count, line: svgEl('line'), dot: svgEl('circle'), w: 0, h: 0 };
   });
   for (const t of tags) t.dot.setAttribute('r', 3.5);
   el.append(root);
@@ -739,6 +740,16 @@ export async function mountCar(el, { onPick, labels, counts, reduced = false } =
     invalidate();
   }
 
+  function setCounts(next) {
+    for (const t of tags) {
+      const n = next[t.key] || 0;
+      t.count.textContent = n;
+      t.button.classList.toggle('none', !n);
+      t.w = 0;
+    }
+    invalidate();
+  }
+
   function resize() {
     width = el.clientWidth || 1;
     height = el.clientHeight || 1;
@@ -813,5 +824,5 @@ export async function mountCar(el, { onPick, labels, counts, reduced = false } =
     root.remove();
   }
 
-  return { focus, resize, destroy };
+  return { focus, resize, destroy, setCounts };
 }

@@ -1,10 +1,10 @@
 import { me as buyer, keep, adopt, contactFields, field, shipTo, contact, pgAccount, type as typed, submitAccount, wipe, forget, waStep } from './account.js';
 import { api } from './api.js';
-import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, MAKES, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast } from './core.js';
+import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels } from './core.js';
 
 const PAGE = 24, STEPS = 28;
-const F = { q: '', cat: '', brands: new Set(), mk: '', lo: 0, hi: 100, priced: false, sort: 'rel', ...store.get('f', {}) }; F.brands = new Set(F.brands); F.q = '';
-let view = [], shown = 0, fav = new Set(store.get('fav', [])), car = null, allBrands = false, max = 1e7;
+const F = { q: '', cat: '', brands: new Set(), make: '', model: '', year: '', type: '', stated: false, lo: 0, hi: 100, priced: false, sort: 'rel', ...store.get('f', {}) }; F.brands = new Set(F.brands); F.q = '';
+let view = [], shown = 0, fav = new Set(store.get('fav', [])), car = null, fbq = '', pickMake = '', pickQ = '', skipped = false, max = 1e7;
 const session = { config: {}, me: { orders: [] } };
 const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const ico = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -14,24 +14,75 @@ const pic = i => { const p = photo(i), l = logo(i.brand);
 const ask = (i, cls = 'buy') => `<a class="${cls}" target="_blank" rel="noopener" href="${wa(`Halo Bima Bearindo Jaya, saya ingin menanyakan:\n• ${i.title} ${i.name} (${i.c})\nchat from website`)}">${ico('chat')}${t('Tanya harga', 'Ask price')}</a>`;
 const buy = i => i.price > 0 ? (i.stock > 0 ? `<button type="button" class="buy${cart.q[i.c] ? ' in' : ''}" data-buy="${i.c}" aria-label="${t('Tambah ke keranjang', 'Add to cart')}, ${rp(i.price)}">${ico('basket')}${rp(i.price)}</button>` : `<span class="mut">${t('Stok habis', 'Out of stock')}</span>`) : ask(i);
 const heart = i => `<button type="button" class="hb" data-fav="${i.c}" aria-pressed="${fav.has(i.c)}" aria-label="${t('Favorit', 'Favourite')}">${ico('heart')}</button>`;
-const card = i => `<article class="x-card" data-c="${i.c}"><div class="ph">${pic(i)}</div>${heart(i)}<div class="ct">${i.stock > 0 && i.stock <= 2 ? `<span class="x-badge">${t('Sisa', 'Only')} ${i.stock}${lang === 'en' ? ' left' : ''}</span>` : ''}<h3><button type="button" data-open="${i.c}">${esc(i.title)}</button></h3><p class="pn">${esc(i.name)}</p><div class="pp">${i.price > 0 && i.base > i.price ? `<del>${rp(i.base)}</del>` : ''}${buy(i)}</div></div></article>`;
+const card = i => `<article class="x-card" data-c="${i.c}"><div class="ph">${pic(i)}</div>${heart(i)}<div class="ct">${i.stock > 0 && i.stock <= 2 ? `<span class="x-badge">${t('Sisa', 'Only')} ${i.stock}${lang === 'en' ? ' left' : ''}</span>` : ''}<h3><button type="button" data-open="${i.c}">${esc(i.title)}</button></h3><p class="pn">${esc(i.name)}</p>${carLine(i)}<div class="pp">${i.price > 0 && i.base > i.price ? `<del>${rp(i.base)}</del>` : ''}${buy(i)}</div></div></article>`;
+
+// ---------- cars
+const model = () => D.models.find(m => m.key === F.model);
+const inYear = (f, y) => f[1] && f[1] <= y && y <= f[2];
+/** The item's fits that match the chosen vehicle; `skip` leaves one choice out. */
+function carFits(i, skip) { const m = F.model && D.models.findIndex(x => x.key === F.model), y = skip !== 'year' && +F.year, ty = skip !== 'type' && F.type;
+  return i.fits.filter(f => (F.model ? f[0] === m : !F.make || D.models[f[0]].make === F.make) && (!y || (!f[1] && !F.stated) || inYear(f, y)) && (!ty || fitTypes(f[3]).includes(ty))) }
+const hasCar = () => F.make || F.model || F.year;
+const exact = i => +F.year && carFits(i).some(f => f[1]) ? 1 : 0;
+const fitName = f => { const m = D.models[f[0]]; return `${m.make} ${m.name.startsWith(m.make + ' ') ? m.name.slice(m.make.length + 1) : m.name}` };
+function carLine(i) { // one line of cars on a card
+  if (hasCar()) { const L = carFits(i), f = L.find(f => f[1]) || L[0]; if (!f) return ''; const y = fitYears(f);
+    return `<p class="ap">${esc([D.models[f[0]].name, noteText(f[3])].filter(Boolean).join(' · '))}${y ? ` · <b>${y}</b>` : F.year ? ` · ${t('tahun tidak disebut', 'year not stated')}` : ''}</p>` }
+  const n = [...new Set(i.fits.map(f => D.models[f[0]].name))]; return n.length ? `<p class="ap">${esc(n.slice(0, 3).join(', '))}${n.length > 3 ? ` +${n.length - 3}` : ''}</p>` : '' }
+function carList(i) { // every car of an item, by make; press one to shop for that car
+  if (!i.fits.length) return i.app ? `<h3 class="fh">${t('Cocok untuk', 'Fits')}</h3><p>${esc(i.app)}</p>` : '';
+  const seen = new Set(), rows = i.fits.filter(f => { const k = f[0] + '|' + f[1] + '|' + f[2] + '|' + f[3]; return !seen.has(k) && seen.add(k) }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const li = f => `<li><button type="button" data-model="${esc(D.models[f[0]].key)}"><b>${esc(fitName(f))}</b><span>${esc(noteText(f[3]))}</span><em>${fitYears(f) || '–'}</em></button></li>`;
+  return `<h3 class="fh">${t('Cocok untuk', 'Fits')} (${rows.length})</h3><ul class="fits">${rows.slice(0, 8).map(li).join('')}</ul>${rows.length > 8 ? `<details><summary>${t(`Lihat ${rows.length - 8} mobil lagi`, `${rows.length - 8} more cars`)}</summary><ul class="fits">${rows.slice(8).map(li).join('')}</ul></details>` : ''}<p class="mut">${t('Tahun hanya ditulis bila ada di data kami (– berarti tidak disebut). Cocokkan nomor part sebelum memesan.', 'Years appear only when our data states them (– means not stated). Match the part number before ordering.')}</p>` }
+const shown0 = () => D.items.filter(i => !i.hide);
+function setCar(o, keepCat) { // choose or change the vehicle: {make, model, year, type}
+  Object.assign(F, { type: '', year: '', stated: false }, o); if (F.model) { F.make = F.model.split('|')[0]; pickMake = F.make } if (!keepCat) F.cat = ''; skipped = !F.model && skipped; stage(); pills(); refresh() }
+function yearList() { // every year, with the number of items that state it
+  const now = new Date().getFullYear(), n = {}; let first = 1970;
+  for (const i of shown0()) { const Y = new Set(); for (const f of carFits(i, 'year')) if (f[1]) for (let y = f[1]; y <= Math.min(f[2], now); y++) Y.add(y); for (const y of Y) { n[y] = (n[y] || 0) + 1; first = Math.min(first, y) } }
+  return Array.from({ length: now - first + 1 }, (_, k) => [now - k, n[now - k] || 0]) }
+function typeList() { if (!F.model) return []; const c = {}; for (const i of shown0()) for (const x of new Set(carFits(i, 'type').flatMap(f => fitTypes(f[3])))) c[x] = (c[x] || 0) + 1; return Object.entries(c).filter(x => x[1] > 1 || x[0] === F.type).sort((a, b) => b[1] - a[1]).slice(0, 30) }
+const opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
+const yearSel = id => `<select id="${id}" data-veh="year" aria-label="${t('Tahun', 'Year')}">${opt('', t('Semua tahun', 'All years'))}${yearList().map(([y, n]) => opt(y, n ? `${y} (${num(n)})` : y, +F.year === y)).join('')}</select>`;
+const typeSel = id => { const L = typeList(); return L.length ? `<select id="${id}" data-veh="type" aria-label="${t('Tipe atau mesin', 'Type or engine')}">${opt('', t('Semua tipe', 'All types'))}${L.map(([x, n]) => opt(x, `${noteText(x)} (${n})`, F.type === x)).join('')}</select>` : '' };
+function vehicle() { // filter column
+  if (!D.models.length) return; const n = countModels(shown0()), by = {}; D.models.forEach((m, k) => by[m.make] = (by[m.make] || 0) + n[k]);
+  const makes = Object.keys(by).filter(m => by[m]).sort((a, b) => by[b] - by[a]), mods = D.models.map((m, k) => [m, n[k]]).filter(([m, c]) => c && m.make === F.make).sort((a, b) => a[0].name.localeCompare(b[0].name));
+  $('#veh').innerHTML = `<select id="v-make" data-veh="make" aria-label="${t('Merek mobil', 'Car make')}">${opt('', t('Semua kendaraan', 'All vehicles'))}${makes.map(m => opt(m, m, F.make === m)).join('')}</select>
+  <select id="v-model" data-veh="model" aria-label="Model"${F.make ? '' : ' disabled'}>${opt('', F.make ? t('Semua model', 'All models') : t('Pilih merek mobil dulu', 'Choose a make first'))}${mods.map(([m, c]) => opt(m.key, `${m.name} (${num(c)})`, F.model === m.key)).join('')}</select>${yearSel('v-year')}${typeSel('v-type')}
+  ${F.year ? `<label class="ck"><span>${t('Hanya yang menyebut tahun', 'Only items that state a year')}</span><input type="checkbox" id="v-stated"${F.stated ? ' checked' : ''}></label>` : ''}` }
+// step 1 choose the car, step 2 choose the part on the 3D car
+const folded = () => $('.carband').classList.contains('fold');
+function stage() {
+  const m = model(), parts = m || skipped || !D.models.length; $('.carband').classList.toggle('parts', !!parts);
+  $('#steps').innerHTML = [[t('Pilih mobil', 'Choose the car'), !parts], [t('Pilih bagian', 'Choose the part'), parts]].map(([l, on], k) => `<li${on ? ' aria-current="step"' : ''}><i>${k + 1}</i>${l}</li>`).join('');
+  $('#ch').textContent = m ? `${m.make} ${m.name.replace(m.make + ' ', '')}` : parts ? t('Klik bagian mobil, temukan suku cadangnya', 'Click a part of the car to find its spares') : t('Mobil apa yang Anda pakai?', 'Which car do you drive?');
+  $('#cara').innerHTML = `${folded() ? '' : (m ? yearSel('c-year') + typeSel('c-type') : '') + (parts && D.models.length ? `<button type="button" class="ghost" data-repick>${ico('car')}${m ? t('Ganti mobil', 'Change car') : t('Pilih mobil', 'Choose a car')}</button>` : D.models.length ? `<button type="button" class="ghost" data-skip>${t('Lewati, semua mobil', 'Skip, all cars')}</button>` : '')}<button type="button" class="ghost" data-fold aria-expanded="${!folded()}">${folded() ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}</button>`;
+  $('#pick').innerHTML = parts || folded() ? '' : picker(); if (parts && !folded()) { loadCar(); car?.resize() } }
+function modelBars(make, q) { const n = countModels(shown0()), Q = q.toUpperCase(), L = D.models.map((m, k) => [m, n[k]]).filter(([m, c]) => c && (Q ? `${m.make} ${m.name}`.toUpperCase().replace(/-/g, '').includes(Q.replace(/-/g, '')) : m.make === make)).sort((a, b) => b[1] - a[1]), top = L[0]?.[1] || 1;
+  return L.length ? L.map(([m, c]) => `<button type="button" data-model="${esc(m.key)}"><b>${esc(m.name)}${Q ? ` <small>${esc(m.make)}</small>` : ''}</b><span>${num(c)}</span><i style="width:${Math.max(3, c / top * 100)}%"></i></button>`).join('') : `<p class="mut">${t('Model tidak ditemukan', 'No model found')}</p>` }
+function makeList() { const n = countModels(shown0()), c = {}; D.models.forEach((m, k) => c[m.make] = (c[m.make] || 0) + n[k]); return Object.entries(c).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(x => x[0]) }
+function picker() { const M = makeList(); if (!M.includes(pickMake)) pickMake = M.includes(F.make) ? F.make : M[0];
+  return `<div class="pkh"><div class="mks" role="group" aria-label="${t('Merek mobil', 'Car make')}">${M.map(m => `<button type="button" data-pm="${esc(m)}" aria-pressed="${!pickQ && m === pickMake}">${esc(m)}</button>`).join('')}</div><input id="pq" class="fq" type="search" autocomplete="off" value="${esc(pickQ)}" placeholder="${t('Cari model, mis. Avanza', 'Search a model, e.g. Avanza')}" aria-label="${t('Cari model mobil', 'Search car models')}"></div><div class="mods" id="mods">${modelBars(pickMake, pickQ)}</div>` }
+function pgCars() { return `<h1>${t('Suku cadang menurut mobil', 'Parts by car')}</h1>${makeList().map(m => `<h2>${esc(m)}</h2><div class="mods">${modelBars(m, '')}</div>`).join('')}` }
 
 // ---------- filters
 const toP = x => x <= 0 ? 0 : x >= 100 ? Infinity : Math.round(Math.exp(Math.log(1e3) + (Math.log(max) - Math.log(1e3)) * x / 100) / 1e3) * 1e3;
 const pos = p => p <= 1e3 ? 0 : Math.min(99.9, (Math.log(p) - Math.log(1e3)) / (Math.log(max) - Math.log(1e3)) * 100);
 function pass(skip) { // items that pass every filter except `skip`
-  const w = F.q.toUpperCase().split(/\s+/).filter(Boolean), m = F.mk ? String.fromCharCode(65 + MAKES.indexOf(F.mk)) : '', lo = toP(F.lo), hi = toP(F.hi), pf = skip !== 'price' && (F.lo > 0 || F.hi < 100);
-  return D.items.filter(i => !i.hide && (skip === 'cat' || !F.cat || i.cat === F.cat) && (skip === 'brand' || !F.brands.size || F.brands.has(i.brand)) && (!m || i.mk.includes(m)) && (!F.priced || i.price > 0) && (!pf || (i.price >= lo && i.price <= hi && i.price > 0)) && w.every(x => i.hay.includes(x)));
+  const w = F.q.toUpperCase().split(/\s+/).filter(Boolean) , cars = skip !== 'car' && hasCar(), lo = toP(F.lo), hi = toP(F.hi), pf = skip !== 'price' && (F.lo > 0 || F.hi < 100);
+  return D.items.filter(i => !i.hide && (skip === 'cat' || !F.cat || i.cat === F.cat) && (skip === 'brand' || !F.brands.size || F.brands.has(i.brand)) && (!cars || carFits(i).length > 0) && (!F.priced || i.price > 0) && (!pf || (i.price >= lo && i.price <= hi && i.price > 0)) && w.every(x => i.hay.includes(x)));
 }
-const SORT = { rel: (a, b) => (b.price > 0) - (a.price > 0) || !!photo(b)?.own - !!photo(a)?.own, lo: (a, b) => (a.price || 1e12) - (b.price || 1e12), hi: (a, b) => b.price - a.price, st: (a, b) => b.stock - a.stock };
+const SORT = { rel: (a, b) => exact(b) - exact(a) || (b.price > 0) - (a.price > 0) || !!photo(b)?.own - !!photo(a)?.own, lo: (a, b) => (a.price || 1e12) - (b.price || 1e12), hi: (a, b) => b.price - a.price, st: (a, b) => b.stock - a.stock };
 // default order mixes brands and part types so the first screen shows the range
-function mix(a) { if (F.q || F.sort !== 'rel') return a; const g = new Map(); for (const i of a) { const k = i.price > 0 && i.ill ? i.ill : '~'; g.has(k) ? g.get(k).push(i) : g.set(k, [i]) }
+function mix(a) { if (F.q || F.model || F.year || F.sort !== 'rel') return a; const g = new Map(); for (const i of a) { const k = i.price > 0 && i.ill ? i.ill : '~'; g.has(k) ? g.get(k).push(i) : g.set(k, [i]) }
   const rest = g.get('~') || []; g.delete('~'); const L = [...g.values()].sort((x, y) => y.length - x.length), out = []; for (let n = 0; out.length < 240 && L.some(x => x[n]); n++) for (const x of L) if (x[n]) out.push(x[n]); const s = new Set(out); return [...out, ...a.filter(i => !s.has(i))] }
+const stated0 = n => n ? t(`${num(n)} menyebut tahun ${F.year}, tampil lebih dulu`, `${num(n)} state ${F.year}, shown first`) : t(`tahun ${F.year} tidak disebut di data, tanyakan dulu`, `no item states ${F.year}, please ask first`);
 function refresh(keep) {
   view = mix(pass().sort(SORT[F.sort])); const n = keep ? Math.max(PAGE, shown) : PAGE;
-  $('#cnt').textContent = `${num(view.length)} ${t('barang', 'items')}` + (F.cat ? ` · ${catName(F.cat)}` : '') + (F.brands.size ? ` · ${[...F.brands].slice(0, 3).join(', ')}` : '');
+  $('#cnt').textContent = `${num(view.length)} ${t('barang', 'items')}` + (hasCar() ? ` · ${[model()?.name || F.make, F.year, F.type && noteText(F.type)].filter(Boolean).join(' ')}` : '') + (F.cat ? ` · ${catName(F.cat)}` : '') + (F.year && !F.stated ? ` · ${stated0(view.filter(exact).length)}` : '') + (F.brands.size ? ` · ${[...F.brands].slice(0, 3).join(', ')}` : '');
   $('#grid').innerHTML = view.length ? view.slice(0, n).map(card).join('') : `<div class="x-none"><h2>${t('Tidak ada barang yang cocok', 'No items match')}</h2><p class="mut">${t('Coba nomor part yang lebih pendek, atau hapus filter.', 'Try a shorter part number, or clear the filters.')}</p><button type="button" class="x-btn" data-clear>${t('Hapus filter', 'Clear filters')}</button></div>`;
-  shown = Math.min(n, view.length); side(); etalase(); more0();
+  shown = Math.min(n, view.length); side(); vehicle(); pills(); etalase(); more0();
   store.set('f', { ...F, q: '', brands: [...F.brands] });
 }
 function more0() { const b = $('#moreb'); b.hidden = shown >= view.length; b.textContent = t(`Tampilkan ${PAGE} lagi`, `Show ${PAGE} more`) }
@@ -43,30 +94,31 @@ function side() {
   $('#med').textContent = pr.length ? `${t('Harga tengah', 'Median price')} ${rp(pr[pr.length >> 1])}` : t('Belum ada harga', 'No prices yet'); range();
   const c = {}; for (const i of pass('brand')) c[i.brand] = (c[i.brand] || 0) + 1;
   const L = Object.entries(c).filter(b => b[0] !== '-').sort((a, b) => F.brands.has(b[0]) - F.brands.has(a[0]) || !!logo(b[0]) - !!logo(a[0]) || b[1] - a[1]);
-  $('#brands').innerHTML = L.slice(0, allBrands ? 80 : 8).map(([b, n]) => `<label class="ck">${logo(b) ? `<img src="${logo(b)}" alt="">` : `<span class="bl">${esc(b.slice(0, 4))}</span>`}<span>${esc(b)} <small>${num(n)}</small></span><input type="checkbox" value="${esc(b)}"${F.brands.has(b) ? ' checked' : ''}></label>`).join('');
-  $('#bm').hidden = L.length <= 8; $('#bm').textContent = allBrands ? t('Lebih sedikit', 'Fewer brands') : t('Merek lainnya', 'More brands');
+  $('#brands').innerHTML = L.filter(([b]) => b.toUpperCase().includes(fbq.toUpperCase())).slice(0, 200).map(([b, n]) => `<label class="ck">${logo(b) ? `<img src="${logo(b)}" alt="">` : `<span class="bl">${esc(b.slice(0, 4))}</span>`}<span>${esc(b)} <small>${num(n)}</small></span><input type="checkbox" value="${esc(b)}"${F.brands.has(b) ? ' checked' : ''}></label>`).join('') || `<p class="mut">${t('Merek tidak ada pada pilihan ini', 'No such brand in this selection')}</p>`;
 }
 function range() { $('#lo').value = F.lo; $('#hi').value = F.hi; const f = $('#fill'); f.style.insetInlineStart = F.lo + '%'; f.style.insetInlineEnd = 100 - F.hi + '%'; $('#lov').textContent = F.lo ? rp(toP(F.lo)) : 'Rp 0'; $('#hiv').textContent = F.hi < 100 ? rp(toP(F.hi)) : t('Tanpa batas', 'No limit') }
-function setCat(k, fromCar) { F.cat = F.cat === k && !fromCar ? '' : k; pills(); refresh(); car?.focus(F.cat || null) }
-function pills() { $('#cats').innerHTML = [['', 'Semua kategori', 'All categories'], ...CATS].map(([k, a, b]) => `<button type="button" data-cat="${k}" aria-pressed="${F.cat === k}">${t(a, b)}</button>`).join('') }
+function setCat(k, fromCar) { F.cat = F.cat === k && !fromCar ? '' : k; refresh(); car?.focus(F.cat || null); if (fromCar && F.cat) toResults() }
+const toResults = () => setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60);
+function catCounts() { const c = {}; for (const i of pass('cat')) c[i.cat] = (c[i.cat] || 0) + 1; return c }
+function pills() { const c = catCounts(); car?.setCounts(c); $('#cats').innerHTML = [['', 'Semua kategori', 'All categories'], ...CATS].map(([k, a, b]) => `<button type="button" data-cat="${k}" aria-pressed="${F.cat === k}"${k && !c[k] ? ' class="zero"' : ''}>${t(a, b)}${k ? ` <small>${num(c[k] || 0)}</small>` : ''}</button>`).join('') }
 
 // ---------- 3D car, loaded after the shop is usable
 async function loadCar() {
-  const el = $('#car'); if (el.classList.contains('off') || car || el.dataset.busy) return; el.dataset.busy = 1;
-  try { const { mountCar } = await import('./car3d.js'); el.textContent = ''; const counts = {}; for (const i of D.items) if (!i.hide) counts[i.cat] = (counts[i.cat] || 0) + 1;
-    car = await mountCar(el, { onPick: k => setCat(k, true), labels: Object.fromEntries(CATS.map(c => [c[0], t(c[1], c[2])])), counts, reduced }); if (F.cat) car.focus(F.cat) }
+  const el = $('#car'); if (folded() || !$('.carband').classList.contains('parts') || car || el.dataset.busy) return; el.dataset.busy = 1;
+  try { const { mountCar } = await import('./car3d.js'); el.textContent = ''; const counts = catCounts();
+    car = await mountCar(el, { onPick: k => setCat(k, true), labels: Object.fromEntries(CATS.map(c => [c[0], t(c[1], c[2])])), counts, reduced }); car.setCounts(catCounts()); if (F.cat) car.focus(F.cat) }
   catch (e) { console.warn('car', e); el.innerHTML = `<p class="wait">${t('Model 3D tidak bisa dibuka di perangkat ini. Pakai tombol kategori di atas.', 'The 3D model cannot run on this device. Use the category buttons above.')}</p>` }
   delete el.dataset.busy;
 }
-function carBtn() { const off = $('#car').classList.contains('off'); $('#carx').textContent = off ? t('Tampilkan mobil', 'Show the car') : t('Sembunyikan', 'Hide') }
 
 // ---------- item
 function open(c) { const i = D.by.get(c); if (!i) return; const n = Math.max(1, cart.q[c] || 1), row = (a, b) => b ? `<dt>${a}</dt><dd>${esc(b)}</dd>` : '';
   const alt = i.oem && i.oem.length > 4 ? D.items.filter(x => x !== i && !x.hide && x.oem === i.oem && x.type === i.type).slice(0, 8) : [];
   $('#dlg').innerHTML = `<button type="button" class="dx" data-x aria-label="${t('Tutup', 'Close')}">${ico('x')}</button><div class="dt"><div><div class="ph">${pic(i)}</div>${photo(i)?.own ? `<p class="mut" style="margin-top:8px">${t('Foto dapat menampilkan ukuran lain. Ikuti nama dan kode barang.', 'The photo may show another size. Go by the item name and code.')}</p>` : `<p class="mut" style="margin-top:8px">${t('Foto asli barang ini belum dipasang. Cocokkan nomor part-nya.', 'The real photo of this item is not up yet. Match the part number.')}</p>`}</div><div>
   <h2 id="dt">${esc(i.title)}</h2><p class="mut" style="font-size:16px;margin:6px 0 12px">${esc(i.name)}</p>${i.price > 0 ? `<p class="big">${rp(i.price)} <span class="mut">/ ${esc(i.unit)}</span></p>` : `<p class="big">${t('Tanya harga', 'Ask for the price')}</p>`}
-  <dl>${row(t('Merek', 'Brand'), i.brand)}${row(t('Kode lain', 'Other part no.'), i.oem)}${row(t('Untuk', 'Fits'), i.app)}${row(t('Satuan', 'Unit'), i.unit)}${row(t('Stok', 'Stock'), `${num(i.stock)} ${i.unit}`)}${row(t('Kode barang', 'Item code'), i.c)}</dl>
+  <dl>${row(t('Merek', 'Brand'), i.brand)}${row(t('Kode lain', 'Other part no.'), i.oem)}${row(t('Satuan', 'Unit'), i.unit)}${row(t('Stok', 'Stock'), `${num(i.stock)} ${i.unit}`)}${row(t('Kode barang', 'Item code'), i.c)}</dl>
   <div class="act">${i.price > 0 && i.stock > 0 ? `<span class="qty"><button type="button" data-q="-1" aria-label="−1">−</button><input id="dq" inputmode="numeric" value="${n}" aria-label="${t('Jumlah', 'Quantity')}"><button type="button" data-q="1" aria-label="+1">+</button></span><button type="button" class="x-btn" data-put="${c}">${cart.q[c] ? t('Perbarui keranjang', 'Update cart') : t('Masuk keranjang', 'Add to cart')}</button>` : ask(i, 'x-btn')}<button type="button" class="x-btn alt" data-car="${i.cat}">${ico('car')}${t('Lihat di mobil', 'Show on the car')}</button></div>
+  ${carList(i)}
   ${alt.length ? `<h3 style="margin:20px 0 6px;font-size:16px">${t('Nomor part sama, merek lain', 'Same part number, other brands')}</h3><div class="alts">${alt.map(x => `<button type="button" data-open="${x.c}"><b>${esc(x.brand)}</b>${x.price > 0 ? rp(x.price) : t('Tanya harga', 'Ask price')}</button>`).join('')}</div>` : ''}</div></div>`;
   if (!$('#dlg').open) $('#dlg').showModal(); $('#dlg').scrollTop = 0 }
 
@@ -111,9 +163,10 @@ function etalase() { $('#etl').innerHTML = brandCount().filter(b => logo(b[0])).
 function pgBrands() { const all = brandCount(), q = bq.toUpperCase(), L = all.filter(b => b[0].includes(q)), A = L.filter(b => logo(b[0])), B = L.filter(b => !logo(b[0]) && !generic(b[0])).sort((a, b) => a[0].localeCompare(b[0])), C = L.filter(b => !logo(b[0]) && generic(b[0]));
   const text = (h, X) => X.length ? `<h2>${h}</h2><div class="btx">${X.map(([b, n]) => `<button type="button" data-brand="${esc(b)}">${esc(b)} <span>${num(n)}</span></button>`).join('')}</div>` : '';
   return `<h1>${t('Etalase merek', 'Brand showcase')}</h1><label class="sr" for="bq">${t('Cari merek', 'Search brands')}</label><input id="bq" class="bqi" type="search" value="${esc(bq)}" placeholder="${t('Cari merek', 'Search brands')}" autocomplete="off"><div id="blist">${L.length ? (A.length ? `<div class="btg">${A.map(tile).join('')}</div>` : '') + text(t('Merek lain', 'Other brands'), B) + text(t('Tanpa merek pabrikan, menurut asal', 'By origin, no maker name'), C) : `<p class="mut">${t('Merek tidak ditemukan', 'No brand found')}</p>`}</div>` }
-function pickBrand(b) { const on = F.brands.has(b) && F.brands.size === 1; Object.assign(F, { q: '', cat: '', mk: '', lo: 0, hi: 100 }); F.brands = new Set(on ? [] : [b]); $('#q').value = ''; car?.focus(null); texts(); refresh(); if (location.hash === '#brands') location.hash = '#shop'; if (!on) setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60) }
+const NOCAR = { make: '', model: '', year: '', type: '', stated: false };
+function pickBrand(b) { const on = F.brands.has(b) && F.brands.size === 1; Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100 }); skipped = false; stage(); F.brands = new Set(on ? [] : [b]); $('#q').value = ''; car?.focus(null); texts(); refresh(); if (location.hash === '#brands') location.hash = '#shop'; if (!on) setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60) }
 
-const PAGES = { cart: pgCart, orders: pgOrders, favorites: pgFav, account: () => pgAccount(session), brands: pgBrands };
+const PAGES = { cart: pgCart, orders: pgOrders, favorites: pgFav, account: () => pgAccount(session), brands: pgBrands, cars: pgCars };
 function route() {
   const h = location.hash.slice(1), k = PAGES[h] ? h : 'shop';
   $('#v-shop').hidden = k !== 'shop'; $('#v-page').hidden = !PAGES[k];
@@ -128,9 +181,9 @@ function texts() {
   document.documentElement.lang = lang; $$('[data-t]').forEach(e => { const [a, b] = e.dataset.t.split('|'); e.textContent = t(a, b) });
   $('#lang').textContent = lang === 'id' ? 'EN' : 'ID'; $('#lang').setAttribute('aria-label', lang === 'id' ? 'English' : 'Bahasa Indonesia'); $('#q').placeholder = t('Cari nomor part, nama, atau kendaraan', 'Search part number, name or vehicle'); $('#q').setAttribute('aria-label', $('#q').placeholder);
   $('#pr').textContent = $('#br').textContent = 'Reset'; $('#fb').textContent = 'Filter'; $('#lo').setAttribute('aria-label', t('Harga terendah', 'Lowest price')); $('#hi').setAttribute('aria-label', t('Harga tertinggi', 'Highest price'));
-  $('#mk').innerHTML = `<option value="">${t('Semua kendaraan', 'All vehicles')}</option>` + MAKES.map(m => `<option${F.mk === m ? ' selected' : ''}>${m}</option>`).join('');
+  $('#fbq').placeholder = t('Cari merek', 'Search brands');
   $('#sort').innerHTML = [['rel', 'Pilihan', 'Featured'], ['lo', 'Harga terendah', 'Lowest price'], ['hi', 'Harga tertinggi', 'Highest price'], ['st', 'Stok terbanyak', 'Most stock']].map(([k, a, b]) => `<option value="${k}"${F.sort === k ? ' selected' : ''}>${t(a, b)}</option>`).join('');
-  $('#op').checked = F.priced; $('#dl').innerHTML = dlv(); carBtn(); pills() }
+  $('#op').checked = F.priced; $('#dl').innerHTML = dlv(); stage(); pills() }
 
 // ---------- events
 addEventListener('hashchange', () => { route(); scrollTo(0, 0) }); addEventListener('cart', badge); addEventListener('prices', redraw);
@@ -141,29 +194,33 @@ document.addEventListener('click', e => {
   else if (d.open) open(d.open); else if ('x' in d) $('#dlg').close();
   else if (d.q) $('#dq').value = Math.max(1, (parseInt($('#dq').value) || 1) + +d.q);
   else if (d.put) { const i = D.by.get(d.put), n = parseInt($('#dq').value) || 1; cart.set(d.put, n); $('#dlg').close(); toast(n > i.stock ? t(`Stok hanya ${i.stock} ${i.unit}`, `Only ${i.stock} ${i.unit} in stock`) : t('Keranjang diperbarui', 'Cart updated')); redraw() }
-  else if (d.car) { $('#dlg').close(); location.hash = '#shop'; $('#car').classList.remove('off'); carBtn(); loadCar(); setCat(d.car, true); $('.carband').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }) }
+  else if (d.car) { $('#dlg').close(); location.hash = '#shop'; fold(false); if (!F.model) skipped = true; stage(); F.cat = d.car; refresh(); car?.focus(F.cat); $('.carband').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }) }
+  else if (d.model) { $('#dlg').open && $('#dlg').close(); setCar({ model: d.model }); if (PAGES[location.hash.slice(1)]) location.hash = '#shop'; car?.focus(null); fold(false); stage(); setTimeout(() => $('.carband').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60) }
+  else if (d.pm) { pickMake = d.pm; pickQ = ''; $('#pick').innerHTML = picker(); $(`[data-pm="${CSS.escape(d.pm)}"]`)?.focus() }
+  else if ('repick' in d) { skipped = false; setCar({ ...NOCAR }); car?.focus(null) } else if ('skip' in d) { skipped = true; stage() }
+  else if ('fold' in d) { fold(!folded()); stage(); $('[data-fold]').focus() }
   else if ('cat' in d && b.closest('#cats')) setCat(d.cat); else if (d.cq) { const c = b.closest('.ln').dataset.c; cart.set(c, (cart.q[c] || 0) + +d.cq); route() }
   else if (d.brand) pickBrand(d.brand); else if ('wipe' in d) wipe(b).then(ok => ok && loadMe()); else if ('out' in d) { b.disabled = true; api.post('/api/logout', {}).then(() => { forget(); loadMe() }, () => b.disabled = false) }
   else if (d.dl) { buyer.delivery = d.dl; keep(); $('#dl').innerHTML = dlv(); if (location.hash === '#cart') route() }
-  else if ('clear' in d) { Object.assign(F, { q: '', cat: '', mk: '', lo: 0, hi: 100, priced: false }); F.brands.clear(); $('#q').value = ''; texts(); refresh(); car?.focus(null) }
+  else if ('clear' in d) { Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100, priced: false }); F.brands.clear(); skipped = false; $('#q').value = ''; texts(); refresh(); car?.focus(null) }
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'co') place($('#place')); if (e.target.id === 'acc') submitAccount($('#accs')).then(ok => ok && loadMe()); if (/^wa[12]$/.test(e.target.id)) waStep(e.target).then(ok => ok && loadMe()); if (e.target.id === 'sf') { clearTimeout(tq); find() } });
-document.addEventListener('input', e => { if (/^(co|acc)$/.test(e.target.form?.id)) typed(e); if (e.target.id === 'bq') { bq = e.target.value.trim(); const h = document.createElement('div'); h.innerHTML = pgBrands(); $('#blist').replaceWith($('#blist', h)) } });
-document.addEventListener('change', e => { if (e.target.id === 'b-type') route(); if ('ci' in e.target.dataset) { cart.set(e.target.closest('.ln').dataset.c, parseInt(e.target.value) || 0); route() } });
+document.addEventListener('input', e => { if (/^(co|acc)$/.test(e.target.form?.id)) typed(e); if (e.target.id === 'pq') { pickQ = e.target.value.trim(); $('#mods').innerHTML = modelBars(pickMake, pickQ); $$('.mks button').forEach(b => b.setAttribute('aria-pressed', !pickQ && b.dataset.pm === pickMake)) } if (e.target.id === 'fbq') { fbq = e.target.value.trim(); side() } if (e.target.id === 'bq') { bq = e.target.value.trim(); const h = document.createElement('div'); h.innerHTML = pgBrands(); $('#blist').replaceWith($('#blist', h)) } });
+document.addEventListener('change', e => { const v = e.target.dataset.veh; if (v) { const id = e.target.id, x = e.target.value; setCar(v === 'make' ? { ...NOCAR, make: x } : v === 'model' ? { model: x } : { year: F.year, type: F.type, stated: F.stated, [v]: x }, true); $('#' + id)?.focus() } if (e.target.id === 'v-stated') { F.stated = e.target.checked; refresh() } if (e.target.id === 'b-type') route(); if ('ci' in e.target.dataset) { cart.set(e.target.closest('.ln').dataset.c, parseInt(e.target.value) || 0); route() } });
 let tq; const find = () => { F.q = $('#q').value.trim(); if (!PAGES[location.hash.slice(1)]) refresh(); else { location.hash = '#shop'; refresh() } };
 $('#q').oninput = () => { clearTimeout(tq); tq = setTimeout(find, 140) };
 $('#brands').onchange = e => { e.target.checked ? F.brands.add(e.target.value) : F.brands.delete(e.target.value); refresh() };
 $('#lo').oninput = $('#hi').oninput = e => { let a = +$('#lo').value, b = +$('#hi').value; if (a > b - 4) e.target.id === 'lo' ? a = b - 4 : b = a + 4; F.lo = Math.max(0, a); F.hi = Math.min(100, b); range(); clearTimeout(tq); tq = setTimeout(refresh, 120) };
-$('#pr').onclick = () => { F.lo = 0; F.hi = 100; refresh() }; $('#br').onclick = () => { F.brands.clear(); refresh() }; $('#bm').onclick = () => { allBrands = !allBrands; side() };
-$('#mk').onchange = e => { F.mk = e.target.value; refresh() }; $('#sort').onchange = e => { F.sort = e.target.value; refresh() }; $('#op').onchange = e => { F.priced = e.target.checked; refresh() };
+$('#pr').onclick = () => { F.lo = 0; F.hi = 100; refresh() }; $('#br').onclick = () => { F.brands.clear(); refresh() }; $('#vr').onclick = () => { skipped = false; setCar({ ...NOCAR }, true) };
+$('#sort').onchange = e => { F.sort = e.target.value; refresh() }; $('#op').onchange = e => { F.priced = e.target.checked; refresh() };
 $('#fb').onclick = () => $('#side').classList.toggle('open'); $('#moreb').onclick = more;
-$('#carx').onclick = () => { const off = $('#car').classList.toggle('off'); store.set('caroff', off); carBtn(); if (!off) { loadCar(); car?.resize() } };
+function fold(off) { $('.carband').classList.toggle('fold', off); store.set('caroff', off) }
 $('#lang').onclick = () => { setLang(lang === 'id' ? 'en' : 'id'); texts(); refresh(true); route(); if (car?.destroy) { car.destroy(); car = null; loadCar() } };
 
 // ---------- start
 $('#balls').innerHTML = Array.from({ length: 8 }, (_, k) => `<circle cx="${20 + 12.3 * Math.cos(k * Math.PI / 4)}" cy="${20 + 12.3 * Math.sin(k * Math.PI / 4)}" r="2.2"/>`).join('');
-$('#car').classList.toggle('off', store.get('caroff', false)); texts(); $('#grid').innerHTML = '<div class="sk"></div>'.repeat(8);
-loadCatalog().then(() => { max = Math.max(1e6, D.items.map(i => i.price).sort((a, b) => a - b)[D.items.length * .998 | 0]); badge(); refresh(); route(); (window.requestIdleCallback || setTimeout)(loadCar); connect() })
+$('.carband').classList.toggle('fold', store.get('caroff', false)); delete F.mk; texts(); $('#grid').innerHTML = '<div class="sk"></div>'.repeat(8);
+loadCatalog().then(() => { max = Math.max(1e6, D.items.map(i => i.price).sort((a, b) => a - b)[D.items.length * .998 | 0]); badge(); if (F.model && !model()) Object.assign(F, NOCAR); stage(); refresh(); route(); (window.requestIdleCallback || setTimeout)(loadCar); connect() })
   .catch(e => { console.error(e); $('#grid').innerHTML = `<div class="x-none"><h2>${t('Katalog gagal dimuat', 'The catalogue did not load')}</h2><p class="mut">${t('Periksa koneksi, lalu muat ulang halaman.', 'Check your connection, then reload the page.')}</p></div>` });
 async function loadMe() { try { session.me = await api.get('/api/me'); if (session.me.profile) adopt(session.me.profile) } catch (e) { console.warn('me', e) } if (PAGES[location.hash.slice(1)]) route() }
 async function live() { // seller prices and free stock
