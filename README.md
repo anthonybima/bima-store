@@ -13,6 +13,16 @@ have the reverse proxy on the external `proxy` network send both hostnames to po
 `docker compose up -d --build`. The proxy must pass `Host` and set `X-Forwarded-For`.
 Serve HTTPS: the cookies are `Secure` outside `DEV=1`.
 
+## Live sync
+Every 5 minutes, or with *Sinkronkan sekarang* in the seller tab *Sinkronisasi*. `public-shop/data/catalog.json` stays as
+built; only new or changed rows are kept in the database and served at `/api/items`.
+- **ERP** (`ERP_TOKEN`): items and branch stock, read only. A much smaller answer is held until accepted.
+  Website orders stay deducted from the stock until their invoices are found in the ERP (order number in the reference
+  or notes of a posted sales invoice of each branch), or the seller presses *Sudah masuk ERP*.
+- **Shopee** (`SHOPEE_PARTNER_ID`, `SHOPEE_PARTNER_KEY`): connect each shop and choose which store it is. Prices are the
+  normal price of the listing whose SKU names one item code; a price set by the seller always wins. A drop of more than
+  40% or a rise of more than 100% waits for the seller.
+
 ## Front-end contract
 - Writes (also DELETE and logout) send `Content-Type: application/json`; upload sends the image type.
 - Errors are `{error, field?, items?}`.

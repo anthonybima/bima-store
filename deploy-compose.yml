@@ -24,6 +24,10 @@ services:
       WA_TEMPLATE: ${WA_TEMPLATE:-}
       MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
       MIDTRANS_PRODUCTION: ${MIDTRANS_PRODUCTION:-}
+      ERP_URL: ${ERP_URL:-http://bima-erp:8080}
+      ERP_TOKEN: ${ERP_TOKEN:-}
+      SHOPEE_PARTNER_ID: ${SHOPEE_PARTNER_ID:-}
+      SHOPEE_PARTNER_KEY: ${SHOPEE_PARTNER_KEY:-}
     entrypoint:
       - /bin/sh
       - -c

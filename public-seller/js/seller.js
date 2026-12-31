@@ -1,7 +1,8 @@
 // Seller dashboard ("Dasbor Penjual"). State lives in `S`; `paint()` redraws the open tab; every write goes through `write()`.
 // Money and stock are never optimistic: local state changes only after a write has resolved.
-import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog, jumpBar } from './core.js';
+import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog, loadItems, jumpBar } from './core.js';
 import { BRANCHES, splitOrder } from './split.js';
+import { syncView } from './syncview.js';
 
 const ORDER_ID = /^WEB-[0-9]{6}-[A-Z0-9]{4,8}$/;
 const CODE = /BL\d{7}/i;
@@ -9,12 +10,13 @@ const PAGE = 50, STOCK_DOCS = 6, LIVE_DOCS = 4;
 const BR = Object.keys(BRANCHES);
 const DEL = { __delete__: true };
 const SOLD = ['paid', 'invoiced', 'shipped', 'done'], ALLOCATED = ['invoiced', 'shipped', 'done'];
-const TABS = [['home', 'Ringkasan', 'Overview'], ['orders', 'Pesanan', 'Orders'], ['customers', 'Pelanggan', 'Customers'], ['products', 'Produk & harga', 'Products & prices'], ['brands', 'Merek', 'Brands'], ['cars', 'Mobil', 'Cars'], ['stock', 'Stok cabang', 'Branch stock'], ['settings', 'Pengaturan', 'Settings']];
+const TABS = [['home', 'Ringkasan', 'Overview'], ['orders', 'Pesanan', 'Orders'], ['customers', 'Pelanggan', 'Customers'], ['products', 'Produk & harga', 'Products & prices'], ['brands', 'Merek', 'Brands'], ['cars', 'Mobil', 'Cars'], ['stock', 'Stok cabang', 'Branch stock'], ['sync', 'Sinkronisasi', 'Sync'], ['settings', 'Pengaturan', 'Settings']];
 const JUMP = { // sections of the long tabs
   home: [['.figures', 'Angka utama', 'Key figures'], ['.j-stock', 'Stok per cabang', 'Stock per branch'], ['.j-check', 'Perlu dicek', 'To check'], ['.j-last', 'Pesanan terbaru', 'Latest orders']],
   customers: [['[data-part=summary]', 'Ringkasan', 'Summary'], ['.orders', 'Daftar pelanggan', 'Customer list']],
   products: [['.filters', 'Filter', 'Filters'], ['.bulk', 'Ubah massal', 'Bulk change'], ['.products', 'Daftar barang', 'Item list'], ['[data-part=pager]', 'Halaman', 'Pages']],
   stock: [['.stockhead', 'Perbarui stok', 'Update stock'], ['.filters', 'Filter', 'Filters'], ['.stock', 'Daftar stok', 'Stock list'], ['[data-part=pager]', 'Halaman', 'Pages']],
+  sync: [['.j-erp', 'ERP', 'ERP'], ['.j-shopee', 'Shopee', 'Shopee'], ['.j-held', 'Harga ditahan', 'Held prices'], ['.j-changes', 'Perubahan harga', 'Price changes']],
   settings: [['.j-split', 'Pembagian invoice', 'Invoice split'], ['.j-pay', 'Pembayaran', 'Payment'], ['.j-ship', 'Pengiriman', 'Shipping']],
 };
 const FLAGS = { cost: ['Harga Shopee di bawah modal', 'Shopee price below cost'], gap: ['Harga Shopee jauh dari harga online', 'Shopee price far from online price'], multi: ['Harga berbeda antar listing', 'Listings have different prices'], off: ['Produk Shopee sedang tidak ditampilkan', 'Shopee listing is currently not displayed'] };
@@ -228,19 +230,19 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
       e => { S.errors.push(`${name}: ${e?.message || e}`); toast(t('Gagal memuat data: ', 'Could not load data: ') + (e?.message || e)); soon() }));
   }
   function readPrivate(docs) {
-    const stock = Object.create(null), chunkOf = new Map(), inv = new Map(); let asof = '', hasStock = false, settings = { prio: [...BR], mode: 'priority' };
+    const stock = Object.create(null), chunkOf = new Map(), inv = new Map(); let asof = '', hasStock = false, stockLive = false, settings = { prio: [...BR], mode: 'priority' };
     for (const d of docs) {
       const x = d.data() || {}, m = /^stock([0-5])$/.exec(d.id);
       if (m) {
         let hit = parsed.get(d.id);
         if (!hit || hit.v !== x.v) { try { hit = { v: x.v, map: JSON.parse(x.v) }; parsed.set(d.id, hit) } catch { S.errors.push(`private/${d.id}: ${t('data rusak', 'unreadable data')}`); continue } }
         for (const [c, v] of Object.entries(hit.map)) { stock[c] = v; chunkOf.set(c, +m[1]) }
-        hasStock = true; if (x.asof > asof) asof = x.asof;
+        hasStock = true; stockLive ||= x.live === true; if (x.asof > asof) asof = x.asof;
       } else if (d.id === 'settings') settings = cleanSettings(x);
       else if (d.id.startsWith('inv_') && Array.isArray(x.invoices)) inv.set(d.id.slice(4), x);
     }
     const first = !S.ready.private;
-    Object.assign(S, { stock, chunkOf, stockAsof: asof, settings, inv });
+    Object.assign(S, { stock, chunkOf, stockAsof: asof, stockLive, settings, inv });
     if (hasStock) applyStock(totals(stock), asof);
     if (first) { refilter(S.f); refilter(S.k) }
   }
@@ -331,7 +333,8 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     for (const { c } of order.items) if (S.stock[c]) free[c] = structuredClone(S.stock[c]);
     for (const [id, saved] of S.inv) {
       if (id === order.id || !ALLOCATED.includes(statusOf(id))) continue;
-      if (day(saved.at) <= S.stockAsof) continue; // the ERP stock report of that date already counts this invoice
+      // synced stock counts an invoice once the ERP has it; an uploaded report counts all up to its date
+      if (S.stockLive ? S.ostate.get(id)?.erp === true : day(saved.at) <= S.stockAsof) continue;
       for (const v of saved.invoices) for (const l of v.lines) for (const [g, n] of l.wh || []) { const w = free[l.c]?.w?.[v.branch]; if (w && g in w) w[g] = Math.max(0, w[g] - n) }
     }
     return free;
@@ -384,7 +387,8 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
       invoicing = card(t('Invoice', 'Invoices'), `${qty !== sum(o.items, x => x.q) || value !== o.total ? `<p class="alert">${t('Pesanan pelanggan sekarang berbeda dari invoice yang tersimpan.', 'The customer order now differs from the saved invoices.')}</p>` : ''}
         <div class="invoices">${saved.invoices.map(invoiceCard).join('')}</div>${st === 'cancelled' ? '' : `<div class="row">${btn('erp', t('Salin untuk ERP', 'Copy for ERP'), { cls: 'primary', id: 'o-erp' })}${S.downloads ? btn('csv', t('Unduh CSV', 'Download CSV'), { id: 'o-csv' }) : ''}${btn('picklist', t('Salin daftar ambil', 'Copy pick list'), { id: 'o-pick' })}</div>
         ${S.o.manual ? field('o-manual', t('Salin manual dari kotak ini', 'Copy manually from this box'), `<textarea id="o-manual" readonly rows="8">${esc(S.o.manual)}</textarea>`) : ''}
-        <p class="muted">${t('ERP belum terhubung langsung: hasil ekspor inilah yang diimpor.', 'The ERP is not connected live yet: this export is what gets imported.')}</p>`}`);
+        <p class="muted">${S.stockLive ? t('Impor hasil ekspor ini ke ERP. Sampai ada di ERP, barangnya tetap dikurangi dari stok toko.', 'Import this export into the ERP. Until the ERP has it, these items stay deducted from the shop stock.') : t('ERP belum terhubung langsung: hasil ekspor inilah yang diimpor.', 'The ERP is not connected live yet: this export is what gets imported.')}</p>
+        ${!S.stockLive || !ALLOCATED.includes(st) ? '' : rec.erp ? badge(t('Sudah masuk ERP', 'In the ERP'), 's-paid') : btn('inerp', t('Sudah masuk ERP', 'It is in the ERP'), { off: busy || !ready, id: 'o-inerp' })}`}`);
     }
 
     let next = '';
@@ -418,6 +422,10 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
       S.ostate.set(id, { ...S.ostate.get(id), ship }); if (S.o.sel === id) S.o.ship = null; toast(t('Tersimpan', 'Saved')); return true;
     });
   }
+  const markInErp = id => orderAction('inerp', async () => {
+    if (!await write('ostate/' + id, { erp: true }, { merge: true })) return false;
+    S.ostate.set(id, { ...S.ostate.get(id), erp: true }); toast(t('Tersimpan', 'Saved')); return true;
+  });
   async function createInvoices(o) {
     const p = plan(o);
     if (statusOf(o.id) !== 'paid' || p.short.length || S.ostate.get(o.id)?.test) return false;
@@ -764,8 +772,9 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
   root.innerHTML = `<header><h2>${t('Dasbor Penjual', 'Seller dashboard')}</h2><nav aria-label="${t('Menu penjual', 'Seller menu')}">${TABS.map(([k, id, en]) => `<button type="button" data-act="tab" data-arg="${k}" id="tab-${k}">${t(id, en)}</button>`).join('')}</nav></header>
     <div class="errors"></div><nav class="jump" aria-label="${t('Lompat ke bagian', 'Jump to section')}" hidden></nav><div class="panel"></div><dialog aria-labelledby="ph-title"></dialog>`;
   const panel = $('.panel', root), jump = $('.jump', root), bar = jumpBar(jump);
+  const sync = syncView({ btn, card, table, td, badge, empty, confirmRow, field, opts, when, setHTML, soon, active: () => !dead && S.tab === 'sync' });
   const SHELL = { orders: shellOrders, customers: shellCustomers, products: shellProducts, brands: shellGroups('brand'), cars: shellGroups('model'), stock: shellStock };
-  const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, brands: paintGroups('brand'), cars: paintGroups('model'), stock: paintStock, settings: paintSettings };
+  const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, brands: paintGroups('brand'), cars: paintGroups('model'), stock: paintStock, sync: sync.paint, settings: paintSettings };
   function paint() {
     if (dead) return;
     setHTML($('.errors', root), S.errors.length ? `<p class="alert" role="alert">${S.errors.map(esc).join('<br>')}</p>` : '');
@@ -805,6 +814,8 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     ship: () => { const id = S.o.sel; orderAction('ship', () => setStatus(id, 'shipped', { resi: S.o.resi.trim() })) },
     done: () => { const id = S.o.sel; orderAction('done', () => setStatus(id, 'done')) },
     cancel: () => { const id = S.o.sel; orderAction('cancel', () => setStatus(id, 'cancelled')) },
+    inerp: () => markInErp(S.o.sel),
+    ...sync.act,
     erp: () => copy(erpJSON(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
     picklist: () => copy(pickList(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
     csv: () => download(S.o.sel + '.csv', csv(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
@@ -849,6 +860,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     else if (d.mode) { if (d.mode === 'set') S.draft = { prio: S.settings.prio, ...S.draft, mode: el.value }; else S.o.mode = el.value; paint() }
     else if (d.pick) { el.checked ? S.picked.add(d.pick) : S.picked.delete(d.pick); S.pending = null; paintConfirm(); paint() }
     else if ('pickpage' in d) { for (const c of pageKeys(S.f)) el.checked ? S.picked.add(c) : S.picked.delete(c); S.pending = null; paintConfirm(); paint() }
+    else if ('slot' in d) sync.setSlot(d.slot, el.value);
     else if ('scope' in d) { S.scope = el.value; S.pending = null; paintConfirm() }
     else if ('stockfile' in d) { if (el.files[0]) loadReport(el.files[0]) }
     else if ('phfile' in d) { if (el.files[0]) loadPhoto(el.files[0]) }
@@ -875,9 +887,11 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
   watch('orders', docs => { S.orders = readOrders(docs) });
   watch('customers', docs => { S.customers = readCustomers(docs) });
   watch('ostate', docs => { S.ostate = new Map(docs.map(d => [d.id, d.data() || {}])) });
+  watch('catalog', () => loadItems().then(fresh => { if (!fresh || dead) return; // the sync changed items or prices
+    applyPrices(S.over); if (S.chunkOf.size) applyStock(totals(S.stock)); refilter(S.f); refilter(S.k); soon() }, e => console.warn(e)));
   for (const k of ['assets', 'downloads']) Promise.resolve(P[k]).then(v => { if (v && !dead) { S[k] = v; soon() } });
   Promise.resolve(payment).then(v => { if (!dead) { S.payment = v; soon() } });
-  show('home');
+  show(location.hash === '#sync' ? 'sync' : 'home');
 
   return { reset, destroy() {
     dead = true; bar.destroy(); clearTimeout(paintTimer); clearTimeout(searchTimer); abort.abort();

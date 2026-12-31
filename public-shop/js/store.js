@@ -1,6 +1,6 @@
 import { me as buyer, keep, adopt, contactFields, field, shipTo, contact, pgAccount, type as typed, submitAccount, wipe, forget, waStep } from './account.js';
 import { api } from './api.js';
-import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels, jumpTo, jumpBar } from './core.js';
+import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, loadItems, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels, jumpTo, jumpBar } from './core.js';
 
 const PAGE = 24, STEPS = 28;
 const F = { q: '', cat: '', brands: new Set(), make: '', model: '', year: '', type: '', stated: false, lo: 0, hi: 100, priced: false, sort: 'rel', ...store.get('f', {}) }; F.brands = new Set(F.brands); F.q = '';
@@ -11,8 +11,8 @@ const ico = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`
 const wa = m => `https://wa.me/${WA}?text=${encodeURIComponent(m)}`;
 const pic = i => { const p = photo(i), l = logo(i.brand);
   return (p ? photoTag(p) : l ? `<img class="lg" src="${l}" alt="" loading="lazy">` : `<span class="nm">${esc(i.brand)}</span>`) + (p && !p.own ? `<small>${t('Ilustrasi', 'Illustration')}</small>` : '') };
-const ask = (i, cls = 'buy') => `<a class="${cls}" target="_blank" rel="noopener" href="${wa(`Halo Bima Bearindo Jaya, saya ingin menanyakan:\n• ${i.title} ${i.name} (${i.c})\nchat from website`)}">${ico('chat')}${t('Tanya harga', 'Ask price')}</a>`;
-const buy = i => i.price > 0 ? (i.stock > 0 ? `<button type="button" class="buy${cart.q[i.c] ? ' in' : ''}" data-buy="${i.c}" aria-label="${t('Tambah ke keranjang', 'Add to cart')}, ${rp(i.price)}">${ico('basket')}${rp(i.price)}</button>` : `<span class="mut">${t('Stok habis', 'Out of stock')}</span>`) : ask(i);
+const ask = (i, cls = 'buy') => `<a class="${cls}" target="_blank" rel="noopener" href="${wa(`Halo Bima Bearindo Jaya, saya ingin menanyakan:\n• ${i.title} ${i.name} (${i.c})\nchat from website`)}">${ico('chat')}${i.price > 0 ? t('Tanya stok', 'Ask stock') : t('Tanya harga', 'Ask price')}</a>`;
+const buy = i => i.price > 0 ? (i.stock > 0 ? `<button type="button" class="buy${cart.q[i.c] ? ' in' : ''}" data-buy="${i.c}" aria-label="${t('Tambah ke keranjang', 'Add to cart')}, ${rp(i.price)}">${ico('basket')}${rp(i.price)}</button>` : `<b>${rp(i.price)}</b>${ask(i)}`) : ask(i);
 const heart = i => `<button type="button" class="hb" data-fav="${i.c}" aria-pressed="${fav.has(i.c)}" aria-label="${t('Favorit', 'Favourite')}">${ico('heart')}</button>`;
 const card = i => `<article class="x-card" data-c="${i.c}"><div class="ph">${pic(i)}</div>${heart(i)}<div class="ct">${i.stock > 0 && i.stock <= 2 ? `<span class="x-badge">${t('Sisa', 'Only')} ${i.stock}${lang === 'en' ? ' left' : ''}</span>` : ''}<h3><button type="button" data-open="${i.c}">${esc(i.title)}</button></h3><p class="pn">${esc(i.name)}</p>${carLine(i)}<div class="pp">${i.price > 0 && i.base > i.price ? `<del>${rp(i.base)}</del>` : ''}${buy(i)}</div></div></article>`;
 
@@ -73,9 +73,9 @@ function pass(skip) { // items that pass every filter except `skip`
   const w = F.q.toUpperCase().split(/\s+/).filter(Boolean) , cars = skip !== 'car' && hasCar(), lo = toP(F.lo), hi = toP(F.hi), pf = skip !== 'price' && (F.lo > 0 || F.hi < 100);
   return D.items.filter(i => !i.hide && (skip === 'cat' || !F.cat || i.cat === F.cat) && (skip === 'brand' || !F.brands.size || F.brands.has(i.brand)) && (!cars || carFits(i).length > 0) && (!F.priced || i.price > 0) && (!pf || (i.price >= lo && i.price <= hi && i.price > 0)) && w.every(x => i.hay.includes(x)));
 }
-const SORT = { rel: (a, b) => exact(b) - exact(a) || (b.price > 0) - (a.price > 0) || !!photo(b)?.own - !!photo(a)?.own, lo: (a, b) => (a.price || 1e12) - (b.price || 1e12), hi: (a, b) => b.price - a.price, st: (a, b) => b.stock - a.stock };
+const SORT = { rel: (a, b) => exact(b) - exact(a) || (b.stock > 0) - (a.stock > 0) || (b.price > 0) - (a.price > 0) || !!photo(b)?.own - !!photo(a)?.own, lo: (a, b) => (a.price || 1e12) - (b.price || 1e12), hi: (a, b) => b.price - a.price, st: (a, b) => b.stock - a.stock };
 // default order mixes brands and part types so the first screen shows the range
-function mix(a) { if (F.q || F.model || F.year || F.sort !== 'rel') return a; const g = new Map(); for (const i of a) { const k = i.price > 0 && i.ill ? i.ill : '~'; g.has(k) ? g.get(k).push(i) : g.set(k, [i]) }
+function mix(a) { if (F.q || F.model || F.year || F.sort !== 'rel') return a; const g = new Map(); for (const i of a) { const k = i.price > 0 && i.stock > 0 && i.ill ? i.ill : '~'; g.has(k) ? g.get(k).push(i) : g.set(k, [i]) }
   const rest = g.get('~') || []; g.delete('~'); const L = [...g.values()].sort((x, y) => y.length - x.length), out = []; for (let n = 0; out.length < 240 && L.some(x => x[n]); n++) for (const x of L) if (x[n]) out.push(x[n]); const s = new Set(out); return [...out, ...a.filter(i => !s.has(i))] }
 const stated0 = n => n ? t(`${num(n)} menyebut tahun ${F.year}, tampil lebih dulu`, `${num(n)} state ${F.year}, shown first`) : t(`tahun ${F.year} tidak disebut di data, tanyakan dulu`, `no item states ${F.year}, please ask first`);
 function refresh(keep) {
@@ -116,7 +116,7 @@ function open(c) { const i = D.by.get(c); if (!i) return; const n = Math.max(1, 
   const alt = i.oem && i.oem.length > 4 ? D.items.filter(x => x !== i && !x.hide && x.oem === i.oem && x.type === i.type).slice(0, 8) : [];
   $('#dlg').innerHTML = `<button type="button" class="dx" data-x aria-label="${t('Tutup', 'Close')}">${ico('x')}</button><div class="dt"><div><div class="ph">${pic(i)}</div>${photo(i)?.own ? `<p class="mut" style="margin-top:8px">${t('Foto dapat menampilkan ukuran lain. Ikuti nama dan kode barang.', 'The photo may show another size. Go by the item name and code.')}</p>` : `<p class="mut" style="margin-top:8px">${t('Foto asli barang ini belum dipasang. Cocokkan nomor part-nya.', 'The real photo of this item is not up yet. Match the part number.')}</p>`}</div><div>
   <h2 id="dt">${esc(i.title)}</h2><p class="mut" style="font-size:16px;margin:6px 0 12px">${esc(i.name)}</p>${i.price > 0 ? `<p class="big">${rp(i.price)} <span class="mut">/ ${esc(i.unit)}</span></p>` : `<p class="big">${t('Tanya harga', 'Ask for the price')}</p>`}
-  <dl>${row(t('Merek', 'Brand'), i.brand)}${row(t('Kode lain', 'Other part no.'), i.oem)}${row(t('Satuan', 'Unit'), i.unit)}${row(t('Stok', 'Stock'), `${num(i.stock)} ${i.unit}`)}${row(t('Kode barang', 'Item code'), i.c)}</dl>
+  <dl>${row(t('Merek', 'Brand'), i.brand)}${row(t('Kode lain', 'Other part no.'), i.oem)}${row(t('Satuan', 'Unit'), i.unit)}${row(t('Stok', 'Stock'), i.stock > 0 ? `${num(i.stock)} ${i.unit}` : t('Tanyakan ke penjual', 'Ask the seller'))}${row(t('Kode barang', 'Item code'), i.c)}</dl>
   <div class="act">${i.price > 0 && i.stock > 0 ? `<span class="qty"><button type="button" data-q="-1" aria-label="−1">−</button><input id="dq" inputmode="numeric" value="${n}" aria-label="${t('Jumlah', 'Quantity')}"><button type="button" data-q="1" aria-label="+1">+</button></span><button type="button" class="x-btn" data-put="${c}">${cart.q[c] ? t('Perbarui keranjang', 'Update cart') : t('Masuk keranjang', 'Add to cart')}</button>` : ask(i, 'x-btn')}<button type="button" class="x-btn alt" data-car="${i.cat}">${ico('car')}${t('Lihat di mobil', 'Show on the car')}</button></div>
   ${carList(i)}
   ${alt.length ? `<h3 style="margin:20px 0 6px;font-size:16px">${t('Nomor part sama, merek lain', 'Same part number, other brands')}</h3><div class="alts">${alt.map(x => `<button type="button" data-open="${x.c}"><b>${esc(x.brand)}</b>${x.price > 0 ? rp(x.price) : t('Tanya harga', 'Ask price')}</button>`).join('')}</div>` : ''}</div></div>`;
@@ -192,8 +192,8 @@ function route() {
   if (PAGES[k]) $('#v-page').innerHTML = `<div class="page">${PAGES[k]()}</div>`;
   $$('.x-links a').forEach(a => a.hash === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (k === 'shop') car?.resize();
 }
-function redraw() { // after live data: leave a page alone while someone types in it
-  if (!$('#v-shop').hidden && scrollY < 200) refresh(true); else if (!$('#v-shop').hidden) $$('#grid .x-card').forEach(e => { const i = D.by.get(e.dataset.c), b = $('.pp', e); if (i && b) b.innerHTML = buy(i) });
+function redraw(all) { // after live data: leave a page alone while someone types in it. `all`: the item list changed
+  if (!$('#v-shop').hidden && (all === true || scrollY < 200)) refresh(true); else if (!$('#v-shop').hidden) $$('#grid .x-card').forEach(e => { const i = D.by.get(e.dataset.c), b = $('.pp', e); if (i && b) b.innerHTML = buy(i) });
   if (PAGES[location.hash.slice(1)] && !$('#v-page').contains(document.activeElement)) route(); badge() }
 function badge() { const n = cart.lines().reduce((a, l) => a + l.q, 0), e = $('#cn'); e.hidden = !n; e.textContent = n > 99 ? '99+' : n }
 function texts() {
@@ -251,8 +251,8 @@ loadCatalog().then(() => { max = Math.max(1e6, D.items.map(i => i.price).sort((a
 async function loadMe() { try { session.me = await api.get('/api/me'); if (session.me.profile) adopt(session.me.profile) } catch (e) { console.warn('me', e) } if (PAGES[location.hash.slice(1)]) route() }
 async function afterPayment() { // ask the server to look the payment up, in case Midtrans' notice is late
   await loadMe(); await Promise.allSettled(session.me.orders.filter(o => o.payable).map(o => api.post(`/api/orders/${o.id}/check`, {}))); await loadMe() }
-async function live() { // seller prices and free stock
-  const [p, s] = await Promise.all([api.get('/api/prices'), api.get('/api/stock')]); for (const i of D.items) { i.price = i.base; i.hide = false; i.img = '' } applyPrices(p); applyStock(s.v, s.asof); redraw() }
+async function live() { // synced items, seller prices and free stock
+  const [fresh, p, s] = await Promise.all([loadItems().catch(() => false), api.get('/api/prices'), api.get('/api/stock')]); for (const i of D.items) { i.price = i.base; i.hide = false; i.img = '' } applyPrices(p); applyStock(s.v, s.asof); redraw(fresh) }
 async function connect() {
   api.get('/api/config').then(c => { session.config = c; if (location.hash === '#account' || (c.payment && PAGES[location.hash.slice(1)] && !$('#v-page').contains(document.activeElement))) route() }, () => { }); returned ? afterPayment() : loadMe();
   const tick = () => live().catch(e => console.warn('live', e)); await tick(); setInterval(() => document.hidden || tick(), 60000) }
