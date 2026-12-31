@@ -89,3 +89,9 @@ form.co{align-items:end}.co select{border-radius:16px;height:48px;width:100%;mar
 @media(min-width:1101px){.search{flex-basis:170px}.top{gap:16px}.x-links{gap:0}.x-links a{padding:10px}}
 @media(max-width:560px){.cara .ghost{padding:10px 14px}}
 #pick .sk{height:54px;border-radius:16px}
+
+/* jump to section */
+html{scroll-padding-top:76px}.carband{margin-top:0}
+.jump{position:sticky;top:8px;z-index:6;display:flex;gap:4px;width:fit-content;max-width:100%;margin:0 0 14px;padding:4px;border-radius:99px;background:#fff;box-shadow:0 6px 20px #2a0f7a1f;overflow-x:auto;scrollbar-width:none}
+.jump button{flex:none;min-height:44px;padding:0 16px;border-radius:99px;font-size:15px;display:grid;place-items:center}.jump button:not([aria-current]):hover{background:var(--soft)}.jump [aria-current]{background:var(--ink);color:#fff}.jump :focus-visible{outline-offset:-3px}.jump .up{padding:0 10px}
+@media(max-width:560px){.jump button{padding:0 12px}}

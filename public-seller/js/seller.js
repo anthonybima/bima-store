@@ -1,6 +1,6 @@
 // Seller dashboard ("Dasbor Penjual"). State lives in `S`; `paint()` redraws the open tab; every write goes through `write()`.
 // Money and stock are never optimistic: local state changes only after a write has resolved.
-import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog } from './core.js';
+import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog, jumpBar } from './core.js';
 import { BRANCHES, splitOrder } from './split.js';
 
 const ORDER_ID = /^WEB-[0-9]{6}-[A-Z0-9]{4,8}$/;
@@ -10,6 +10,13 @@ const BR = Object.keys(BRANCHES);
 const DEL = { __delete__: true };
 const SOLD = ['paid', 'invoiced', 'shipped', 'done'], ALLOCATED = ['invoiced', 'shipped', 'done'];
 const TABS = [['home', 'Ringkasan', 'Overview'], ['orders', 'Pesanan', 'Orders'], ['customers', 'Pelanggan', 'Customers'], ['products', 'Produk & harga', 'Products & prices'], ['brands', 'Merek', 'Brands'], ['cars', 'Mobil', 'Cars'], ['stock', 'Stok cabang', 'Branch stock'], ['settings', 'Pengaturan', 'Settings']];
+const JUMP = { // sections of the long tabs
+  home: [['.figures', 'Angka utama', 'Key figures'], ['.j-stock', 'Stok per cabang', 'Stock per branch'], ['.j-check', 'Perlu dicek', 'To check'], ['.j-last', 'Pesanan terbaru', 'Latest orders']],
+  customers: [['[data-part=summary]', 'Ringkasan', 'Summary'], ['.orders', 'Daftar pelanggan', 'Customer list']],
+  products: [['.filters', 'Filter', 'Filters'], ['.bulk', 'Ubah massal', 'Bulk change'], ['.products', 'Daftar barang', 'Item list'], ['[data-part=pager]', 'Halaman', 'Pages']],
+  stock: [['.stockhead', 'Perbarui stok', 'Update stock'], ['.filters', 'Filter', 'Filters'], ['.stock', 'Daftar stok', 'Stock list'], ['[data-part=pager]', 'Halaman', 'Pages']],
+  settings: [['.j-split', 'Pembagian invoice', 'Invoice split'], ['.j-pay', 'Pembayaran', 'Payment'], ['.j-ship', 'Pengiriman', 'Shipping']],
+};
 const FLAGS = { cost: ['Harga Shopee di bawah modal', 'Shopee price below cost'], gap: ['Harga Shopee jauh dari harga online', 'Shopee price far from online price'], multi: ['Harga berbeda antar listing', 'Listings have different prices'], off: ['Produk Shopee sedang tidak ditampilkan', 'Shopee listing is currently not displayed'] };
 const FLAG_SHORT = { cost: ['Di bawah modal', 'Below cost'], gap: ['Harga jauh', 'Price gap'], multi: ['Beda listing', 'Listings differ'], off: ['Tidak tampil', 'Not displayed'] };
 const GENDERS = { m: ['Laki-laki', 'Male'], f: ['Perempuan', 'Female'] };
@@ -285,9 +292,9 @@ export async function mountSeller(root, { db, uid, demo }) {
     const per = BR.map(b => { let units = 0, items = 0; for (const c in S.stock) { const n = branchQty(c, b); if (n > 0) { units += n; items++ } } return { b, units, items } });
     const flags = Object.keys(FLAGS).map(f => [f, D.items.filter(i => flagged(i, f)).length]).filter(x => x[1]);
     setHTML(el, `<div class="figures">${figures.map(([l, v, go], n) => `<button type="button" class="card figure" id="fig${n}" data-act="go" data-arg="${go}"><span>${l}</span><b>${v}</b></button>`).join('')}</div>
-      <div class="two">${card(t('Stok per cabang', 'Stock per branch'), S.stockAsof ? `${bars(per.map(x => ({ label: bName(x.b), value: x.units, text: `${num(x.units)} ${t('unit', 'units')}, ${num(x.items)} ${t('barang', 'items')}` })))}<p class="muted">${t('Per tanggal', 'As of')} ${esc(S.stockAsof)}</p>` : empty(t('Belum ada data stok. Unggah laporan stok di tab Stok cabang.', 'No stock data yet. Upload a stock report in the Branch stock tab.')))}
-      ${card(t('Perlu dicek', 'To check'), flags.length ? `<ul class="links">${flags.map(([f, n]) => `<li><button type="button" data-act="go" data-arg="products:${f}" id="flag-${f}"><span>${tr2(FLAGS[f])}</span>${badge(num(n), 'yellow')}</button></li>`).join('')}</ul>` : empty(t('Tidak ada harga yang perlu dicek.', 'No prices need checking.')))}</div>
-      ${card(t('Pesanan terbaru', 'Latest orders'), list.length ? `<ul class="links">${list.slice(0, 5).map(o => orderRow(o, 'last')).join('')}</ul>` : empty(t('Belum ada pesanan. Pesanan dari toko akan muncul di sini.', 'No orders yet. Orders from the shop appear here.')))}`);
+      <div class="two">${card(t('Stok per cabang', 'Stock per branch'), S.stockAsof ? `${bars(per.map(x => ({ label: bName(x.b), value: x.units, text: `${num(x.units)} ${t('unit', 'units')}, ${num(x.items)} ${t('barang', 'items')}` })))}<p class="muted">${t('Per tanggal', 'As of')} ${esc(S.stockAsof)}</p>` : empty(t('Belum ada data stok. Unggah laporan stok di tab Stok cabang.', 'No stock data yet. Upload a stock report in the Branch stock tab.')), 'j-stock')}
+      ${card(t('Perlu dicek', 'To check'), flags.length ? `<ul class="links">${flags.map(([f, n]) => `<li><button type="button" data-act="go" data-arg="products:${f}" id="flag-${f}"><span>${tr2(FLAGS[f])}</span>${badge(num(n), 'yellow')}</button></li>`).join('')}</ul>` : empty(t('Tidak ada harga yang perlu dicek.', 'No prices need checking.')), 'j-check')}</div>
+      ${card(t('Pesanan terbaru', 'Latest orders'), list.length ? `<ul class="links">${list.slice(0, 5).map(o => orderRow(o, 'last')).join('')}</ul>` : empty(t('Belum ada pesanan. Pesanan dari toko akan muncul di sini.', 'No orders yet. Orders from the shop appear here.')), 'j-last')}`);
   }
 
   // ==== brands and cars: one row each, press to see its products
@@ -636,9 +643,9 @@ export async function mountSeller(root, { db, uid, demo }) {
   function paintSettings(el) {
     const d = S.draft || S.settings;
     const later = (label, text) => `<li><div><b>${label}</b><small>${text}</small></div>${badge(t('Belum diatur', 'Not set up yet'), 'yellow')}</li>`;
-    setHTML(el, `${card(t('Pembagian invoice bawaan', 'Default invoice split'), `${prioHTML('set', d.prio, d.mode, S.setBusy)}<div class="row">${btn('saveset', S.setBusy ? t('Menyimpan...', 'Saving...') : t('Simpan', 'Save'), { cls: 'primary', off: !S.draft || S.setBusy || !S.ready.private, id: 'set-save' })}${S.draft && !S.setBusy ? btn('resetset', t('Batal', 'Cancel'), { id: 'set-undo' }) : ''}</div>`)}
-      ${card(t('Pembayaran', 'Payment'), `<ul class="rows"><li><div><b>${t('Hanya prabayar', 'Prepaid only')}</b><small>${t('Selalu aktif dan terkunci. Invoice dibuat setelah lunas.', 'Always on and locked. Invoices are created after payment.')}</small></div>${badge(t('Aktif, terkunci', 'On, locked'), 's-paid')}</li>${later(t('Metode pembayaran', 'Payment methods'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`)}
-      ${card(t('Pengiriman', 'Shipping'), `<ul class="rows">${later(t('Kurir', 'Couriers'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`)}`);
+    setHTML(el, `${card(t('Pembagian invoice bawaan', 'Default invoice split'), `${prioHTML('set', d.prio, d.mode, S.setBusy)}<div class="row">${btn('saveset', S.setBusy ? t('Menyimpan...', 'Saving...') : t('Simpan', 'Save'), { cls: 'primary', off: !S.draft || S.setBusy || !S.ready.private, id: 'set-save' })}${S.draft && !S.setBusy ? btn('resetset', t('Batal', 'Cancel'), { id: 'set-undo' }) : ''}</div>`, 'j-split')}
+      ${card(t('Pembayaran', 'Payment'), `<ul class="rows"><li><div><b>${t('Hanya prabayar', 'Prepaid only')}</b><small>${t('Selalu aktif dan terkunci. Invoice dibuat setelah lunas.', 'Always on and locked. Invoices are created after payment.')}</small></div>${badge(t('Aktif, terkunci', 'On, locked'), 's-paid')}</li>${later(t('Metode pembayaran', 'Payment methods'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`, 'j-pay')}
+      ${card(t('Pengiriman', 'Shipping'), `<ul class="rows">${later(t('Kurir', 'Couriers'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`, 'j-ship')}`);
   }
   async function saveSettings() {
     if (!S.draft || S.setBusy) return;
@@ -732,8 +739,8 @@ export async function mountSeller(root, { db, uid, demo }) {
 
   // ==== frame and events
   root.innerHTML = `<header><h2>${t('Dasbor Penjual', 'Seller dashboard')}</h2><nav aria-label="${t('Menu penjual', 'Seller menu')}">${TABS.map(([k, id, en]) => `<button type="button" data-act="tab" data-arg="${k}" id="tab-${k}">${t(id, en)}</button>`).join('')}</nav></header>
-    <div class="errors"></div><div class="panel"></div><dialog aria-labelledby="ph-title"></dialog>`;
-  const panel = $('.panel', root);
+    <div class="errors"></div><nav class="jump" aria-label="${t('Lompat ke bagian', 'Jump to section')}" hidden></nav><div class="panel"></div><dialog aria-labelledby="ph-title"></dialog>`;
+  const panel = $('.panel', root), jump = $('.jump', root), bar = jumpBar(jump);
   const SHELL = { orders: shellOrders, customers: shellCustomers, products: shellProducts, brands: shellGroups('brand'), cars: shellGroups('model'), stock: shellStock };
   const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, brands: paintGroups('brand'), cars: paintGroups('model'), stock: paintStock, settings: paintSettings };
   function paint() {
@@ -747,14 +754,22 @@ export async function mountSeller(root, { db, uid, demo }) {
       SHELL[S.tab]?.(panel);
     }
     PAINT[S.tab](panel);
+    jump.hidden = !JUMP[S.tab];
+    setHTML(jump, (JUMP[S.tab] || []).map(([sel, id, en]) => `<button type="button" data-jump="${esc('.panel ' + sel)}">${t(id, en)}</button>`).join('') + `<button type="button" aria-label="${t('Ke atas', 'Back to top')}">${ICON.up}</button>`); bar.mark();
   }
-  function show(tab) { S.tab = tab; S.pending = null; for (const b of $$('nav button', root)) b.setAttribute('aria-current', b.dataset.arg === tab); paint() }
+  function show(tab) { S.tab = tab; S.pending = null; for (const b of $$('header nav button', root)) b.setAttribute('aria-current', b.dataset.arg === tab); paint() }
+  const NOFILTER = { q: '', cat: '', brand: '', model: '', state: '', page: 0 };
+  function reset() { // every filter, search and tick on every tab, then the overview; unsaved settings and a running import stay
+    clearTimeout(searchTimer); Object.assign(S.f, NOFILTER); Object.assign(S.k, NOFILTER); S.k.open.clear(); S.b.q = S.v.q = '';
+    Object.assign(S.o, { status: '', q: '', sel: '' }); Object.assign(S.c, { q: '', type: '', gender: '', province: '', sort: 'new', sel: '' });
+    S.picked.clear(); S.scope = 'picked'; panel.dataset.tab = ''; show('home');
+  }
   function repage(name) { if (S[name].list) refilter(S[name]); if (name === 'f') { S.pending = null; paintConfirm() } paint() }
 
   const ACT = {
     tab: show,
-    go: arg => { const [tab, v] = arg.split(':'); if (tab === 'orders') Object.assign(S.o, { status: v, q: '', sel: '' }); else Object.assign(S.f, { q: '', cat: '', brand: '', model: '', state: v, page: 0 }); panel.dataset.tab = ''; show(tab) },
-    group: arg => { const n = arg.indexOf(':'); Object.assign(S.f, { q: '', cat: '', brand: '', model: '', state: '', page: 0, [arg.slice(0, n)]: arg.slice(n + 1) }); panel.dataset.tab = ''; show('products') },
+    go: arg => { const [tab, v] = arg.split(':'); if (tab === 'orders') Object.assign(S.o, { status: v, q: '', sel: '' }); else Object.assign(S.f, NOFILTER, { state: v }); panel.dataset.tab = ''; show(tab) },
+    group: arg => { const n = arg.indexOf(':'); Object.assign(S.f, NOFILTER, { [arg.slice(0, n)]: arg.slice(n + 1) }); panel.dataset.tab = ''; show('products') },
     open: openOrder,
     close: () => { (S.tab === 'customers' ? S.c : S.o).sel = ''; paint() },
     customer: openCustomer,
@@ -838,8 +853,8 @@ export async function mountSeller(root, { db, uid, demo }) {
   for (const k of ['assets', 'downloads']) Promise.resolve(P[k]).then(v => { if (v && !dead) { S[k] = v; soon() } });
   show('home');
 
-  return { destroy() {
-    dead = true; clearTimeout(paintTimer); clearTimeout(searchTimer); abort.abort();
+  return { reset, destroy() {
+    dead = true; bar.destroy(); clearTimeout(paintTimer); clearTimeout(searchTimer); abort.abort();
     for (const u of unsubs) u?.();
     if (dlg()?.open) dlg().close();
     root.innerHTML = ''; root.classList.remove('seller');

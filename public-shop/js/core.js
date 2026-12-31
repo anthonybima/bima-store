@@ -70,3 +70,17 @@ export const cart = { q: store.get('cart', {}), save() { store.set('cart', this.
   lines() { return Object.entries(this.q).map(([c, q]) => ({ i: D.by.get(c), q })).filter(l => l.i && l.i.price > 0 && !l.i.hide) } };
 
 let tm; export function toast(m) { let e = $('#toast'); if (!e) { e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); document.body.append(e) } e.textContent = m; e.className = 'on'; clearTimeout(tm); tm = setTimeout(() => e.className = '', 2600) }
+
+// ---- jump bar: buttons with data-jump="<selector>"; marks the section now on screen
+export const jumpTo = el => el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+export function jumpBar(bar, before) {
+  const ac = new AbortController(), o = { signal: ac.signal, passive: true }; let pin = '', raf = 0;
+  const mark = () => { raf = 0; const L = [...bar.querySelectorAll('[data-jump]')].map(b => [b, document.querySelector(b.dataset.jump)]).filter(x => x[1]?.getClientRects().length); if (!L.length) return;
+    const end = scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4, line = bar.offsetHeight + 60;
+    const on = L.find(x => x[0].dataset.jump === pin) || (end ? L.at(-1) : L.findLast(x => x[1].getBoundingClientRect().top <= line) || L[0]);
+    for (const b of bar.querySelectorAll('[data-jump]')) { if (b !== on[0]) b.removeAttribute('aria-current'); else if (!b.hasAttribute('aria-current')) { b.setAttribute('aria-current', 'true'); bar.scrollTo({ left: b.offsetLeft - 40 }) } } };
+  const soon = () => { raf ||= requestAnimationFrame(mark) }, free = e => { if (!bar.contains(e.target)) { pin = ''; soon() } };
+  bar.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pin = b.dataset.jump || ''; before?.(pin); pin ? jumpTo(document.querySelector(pin)) : jumpTo(document.body); soon() }, { signal: ac.signal });
+  addEventListener('scroll', soon, o); addEventListener('resize', soon, o); for (const k of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(k, free, o); soon();
+  return { mark: soon, destroy: () => ac.abort() };
+}

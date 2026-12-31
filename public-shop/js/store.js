@@ -1,6 +1,6 @@
 import { me as buyer, keep, adopt, contactFields, field, shipTo, contact, pgAccount, type as typed, submitAccount, wipe, forget, waStep } from './account.js';
 import { api } from './api.js';
-import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels } from './core.js';
+import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels, jumpTo, jumpBar } from './core.js';
 
 const PAGE = 24, STEPS = 28;
 const F = { q: '', cat: '', brands: new Set(), make: '', model: '', year: '', type: '', stated: false, lo: 0, hi: 100, priced: false, sort: 'rel', ...store.get('f', {}) }; F.brands = new Set(F.brands); F.q = '';
@@ -98,7 +98,7 @@ function side() {
 }
 function range() { $('#lo').value = F.lo; $('#hi').value = F.hi; const f = $('#fill'); f.style.insetInlineStart = F.lo + '%'; f.style.insetInlineEnd = 100 - F.hi + '%'; $('#lov').textContent = F.lo ? rp(toP(F.lo)) : 'Rp 0'; $('#hiv').textContent = F.hi < 100 ? rp(toP(F.hi)) : t('Tanpa batas', 'No limit') }
 function setCat(k, fromCar) { F.cat = F.cat === k && !fromCar ? '' : k; refresh(); car?.focus(F.cat || null); if (fromCar && F.cat) toResults() }
-const toResults = () => setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60);
+const toResults = () => setTimeout(() => jumpTo($('.bar')), 60);
 function catCounts() { const c = {}; for (const i of pass('cat')) c[i.cat] = (c[i.cat] || 0) + 1; return c }
 function pills() { const c = catCounts(); car?.setCounts(c); $('#cats').innerHTML = [['', 'Semua kategori', 'All categories'], ...CATS].map(([k, a, b]) => `<button type="button" data-cat="${k}" aria-pressed="${F.cat === k}"${k && !c[k] && D.items.length ? ' class="zero"' : ''}>${t(a, b)}${k && D.items.length ? ` <small>${num(c[k] || 0)}</small>` : ''}</button>`).join('') }
 
@@ -164,7 +164,8 @@ function pgBrands() { const all = brandCount(), q = bq.toUpperCase(), L = all.fi
   const text = (h, X) => X.length ? `<h2>${h}</h2><div class="btx">${X.map(([b, n]) => `<button type="button" data-brand="${esc(b)}">${esc(b)} <span>${num(n)}</span></button>`).join('')}</div>` : '';
   return `<h1>${t('Etalase merek', 'Brand showcase')}</h1><label class="sr" for="bq">${t('Cari merek', 'Search brands')}</label><input id="bq" class="bqi" type="search" value="${esc(bq)}" placeholder="${t('Cari merek', 'Search brands')}" autocomplete="off"><div id="blist">${L.length ? (A.length ? `<div class="btg">${A.map(tile).join('')}</div>` : '') + text(t('Merek lain', 'Other brands'), B) + text(t('Tanpa merek pabrikan, menurut asal', 'By origin, no maker name'), C) : `<p class="mut">${t('Merek tidak ditemukan', 'No brand found')}</p>`}</div>` }
 const NOCAR = { make: '', model: '', year: '', type: '', stated: false };
-function pickBrand(b) { const on = F.brands.has(b) && F.brands.size === 1; Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100 }); skipped = false; stage(); F.brands = new Set(on ? [] : [b]); $('#q').value = ''; car?.focus(null); texts(); refresh(); if (location.hash === '#brands') location.hash = '#shop'; if (!on) setTimeout(() => $('.bar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60) }
+function pickBrand(b) { const on = F.brands.has(b) && F.brands.size === 1; Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100 }); skipped = false; stage(); F.brands = new Set(on ? [] : [b]); $('#q').value = ''; car?.focus(null); texts(); refresh(); if (location.hash === '#brands') location.hash = '#shop'; if (!on) toResults() }
+function resetAll() { Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100, priced: false, sort: 'rel' }); F.brands.clear(); skipped = false; fbq = pickQ = pickMake = $('#q').value = $('#fbq').value = ''; texts(); refresh(); car?.focus(null) }
 
 const PAGES = { cart: pgCart, orders: pgOrders, favorites: pgFav, account: () => pgAccount(session), brands: pgBrands, cars: pgCars };
 function route() {
@@ -181,6 +182,7 @@ function texts() {
   document.documentElement.lang = lang; $$('[data-t]').forEach(e => { const [a, b] = e.dataset.t.split('|'); e.textContent = t(a, b) });
   $('#lang').textContent = lang === 'id' ? 'EN' : 'ID'; $('#lang').setAttribute('aria-label', lang === 'id' ? 'English' : 'Bahasa Indonesia'); $('#q').placeholder = t('Cari nomor part, nama, atau kendaraan', 'Search part number, name or vehicle'); $('#q').setAttribute('aria-label', $('#q').placeholder);
   $('#pr').textContent = $('#br').textContent = 'Reset'; $('#fb').textContent = 'Filter'; $('#lo').setAttribute('aria-label', t('Harga terendah', 'Lowest price')); $('#hi').setAttribute('aria-label', t('Harga tertinggi', 'Highest price'));
+  $('#jump').setAttribute('aria-label', t('Lompat ke bagian', 'Jump to section')); $('#jump .up').setAttribute('aria-label', t('Ke atas', 'Back to top'));
   $('#fbq').placeholder = t('Cari merek', 'Search brands');
   $('#sort').innerHTML = [['rel', 'Pilihan', 'Featured'], ['lo', 'Harga terendah', 'Lowest price'], ['hi', 'Harga tertinggi', 'Highest price'], ['st', 'Stok terbanyak', 'Most stock']].map(([k, a, b]) => `<option value="${k}"${F.sort === k ? ' selected' : ''}>${t(a, b)}</option>`).join('');
   $('#op').checked = F.priced; $('#dl').innerHTML = dlv(); stage(); pills() }
@@ -194,15 +196,16 @@ document.addEventListener('click', e => {
   else if (d.open) open(d.open); else if ('x' in d) $('#dlg').close();
   else if (d.q) $('#dq').value = Math.max(1, (parseInt($('#dq').value) || 1) + +d.q);
   else if (d.put) { const i = D.by.get(d.put), n = parseInt($('#dq').value) || 1; cart.set(d.put, n); $('#dlg').close(); toast(n > i.stock ? t(`Stok hanya ${i.stock} ${i.unit}`, `Only ${i.stock} ${i.unit} in stock`) : t('Keranjang diperbarui', 'Cart updated')); redraw() }
-  else if (d.car) { $('#dlg').close(); location.hash = '#shop'; fold(false); if (!F.model) skipped = true; stage(); F.cat = d.car; refresh(); car?.focus(F.cat); $('.carband').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }) }
-  else if (d.model) { $('#dlg').open && $('#dlg').close(); setCar({ model: d.model }); if (PAGES[location.hash.slice(1)]) location.hash = '#shop'; car?.focus(null); fold(false); stage(); setTimeout(() => $('.carband').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }), 60) }
+  else if (d.car) { $('#dlg').close(); location.hash = '#shop'; fold(false); if (!F.model) skipped = true; stage(); F.cat = d.car; refresh(); car?.focus(F.cat); jumpTo($('.carband')) }
+  else if (d.model) { $('#dlg').open && $('#dlg').close(); setCar({ model: d.model }); if (PAGES[location.hash.slice(1)]) location.hash = '#shop'; car?.focus(null); fold(false); stage(); setTimeout(() => jumpTo($('.carband')), 60) }
   else if (d.pm) { pickMake = d.pm; pickQ = ''; $('#pick').innerHTML = picker(); $(`[data-pm="${CSS.escape(d.pm)}"]`)?.focus() }
   else if ('repick' in d) { skipped = false; setCar({ ...NOCAR }); car?.focus(null) } else if ('skip' in d) { skipped = true; stage() }
   else if ('fold' in d) { fold(!folded()); stage(); $('[data-fold]').focus() }
   else if ('cat' in d && b.closest('#cats')) setCat(d.cat); else if (d.cq) { const c = b.closest('.ln').dataset.c; cart.set(c, (cart.q[c] || 0) + +d.cq); route() }
   else if (d.brand) pickBrand(d.brand); else if ('wipe' in d) wipe(b).then(ok => ok && loadMe()); else if ('out' in d) { b.disabled = true; api.post('/api/logout', {}).then(() => { forget(); loadMe() }, () => b.disabled = false) }
   else if (d.dl) { buyer.delivery = d.dl; keep(); $('#dl').innerHTML = dlv(); if (location.hash === '#cart') route() }
-  else if ('clear' in d) { Object.assign(F, { q: '', cat: '', ...NOCAR, lo: 0, hi: 100, priced: false }); F.brands.clear(); skipped = false; $('#q').value = ''; texts(); refresh(); car?.focus(null) }
+  else if ('clear' in d) resetAll();
+  else if (b.matches('.brand') && !(e.ctrlKey || e.metaKey || e.shiftKey)) { clearTimeout(tq); resetAll(); scrollTo(0, 0) }
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'co') place($('#place')); if (e.target.id === 'acc') submitAccount($('#accs')).then(ok => ok && loadMe()); if (/^wa[12]$/.test(e.target.id)) waStep(e.target).then(ok => ok && loadMe()); if (e.target.id === 'sf') { clearTimeout(tq); find() } });
 document.addEventListener('input', e => { if (/^(co|acc)$/.test(e.target.form?.id)) typed(e); if (e.target.id === 'pq') { pickQ = e.target.value.trim(); $('#mods').innerHTML = modelBars(pickMake, pickQ); $$('.mks button').forEach(b => b.setAttribute('aria-pressed', !pickQ && b.dataset.pm === pickMake)) } if (e.target.id === 'fbq') { fbq = e.target.value.trim(); side() } if (e.target.id === 'bq') { bq = e.target.value.trim(); const h = document.createElement('div'); h.innerHTML = pgBrands(); $('#blist').replaceWith($('#blist', h)) } });
@@ -216,6 +219,8 @@ $('#sort').onchange = e => { F.sort = e.target.value; refresh() }; $('#op').onch
 $('#fb').onclick = () => $('#side').classList.toggle('open'); $('#moreb').onclick = more;
 function fold(off) { $('.carband').classList.toggle('fold', off); store.set('caroff', off) }
 $('#lang').onclick = () => { setLang(lang === 'id' ? 'en' : 'id'); texts(); refresh(true); route(); if (car?.destroy) { car.destroy(); car = null; loadCar() } };
+
+jumpBar($('#jump'), k => { if (k === '.carband' && folded()) { fold(false); stage() } if (k === '#side') $('#side').classList.add('open') });
 
 // ---------- start
 $('#balls').innerHTML = Array.from({ length: 8 }, (_, k) => `<circle cx="${20 + 12.3 * Math.cos(k * Math.PI / 4)}" cy="${20 + 12.3 * Math.sin(k * Math.PI / 4)}" r="2.2"/>`).join('');

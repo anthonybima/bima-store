@@ -4,3 +4,5 @@
 main{max-width:1320px;margin:auto;padding:20px clamp(12px,3vw,36px) 48px}.msg{padding:60px 20px;text-align:center;color:#6B6980}
 #toast{position:fixed;left:50%;bottom:26px;translate:-50% 90px;background:#17152B;color:#fff;border-radius:99px;padding:12px 22px;transition:translate .25s;z-index:99;max-width:calc(100vw - 32px);text-align:center}#toast.on{translate:-50% 0}:focus-visible{outline:3px solid #5B45F0;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.top .home{background:none;padding:0;gap:12px;margin-right:auto}
+.top .home b{text-align:left;margin:0;line-height:1.2}

@@ -231,3 +231,7 @@
 .seller .groups button { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
 .seller .groups button:hover b { text-decoration: underline; }
 .seller .groups img, .seller .groups i { width: 56px; height: 30px; object-fit: contain; flex: none; }
+/* jump to section */
+html { scroll-padding-top: 72px; }
+.seller nav.jump { position: sticky; top: 8px; z-index: 6; width: fit-content; margin-bottom: 14px; flex-wrap: nowrap; box-shadow: 0 6px 20px rgb(42 15 122 / .12); scrollbar-width: none; }
+.seller nav.jump button { flex: none; display: grid; place-items: center; }
