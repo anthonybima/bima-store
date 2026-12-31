@@ -1,6 +1,6 @@
 import { me as buyer, keep, adopt, contactFields, field, shipTo, contact, pgAccount, type as typed, submitAccount, wipe, forget, waStep } from './account.js';
 import { api } from './api.js';
-import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels, jumpTo, jumpBar } from './core.js';
+import { $, $$, esc, store, lang, setLang, t, num, rp, WA, CATS, catName, logo, STATUS, D, loadCatalog, loadItems, applyPrices, applyStock, photo, photoTag, cart, toast, fitYears, noteText, fitTypes, countModels, jumpTo, jumpBar } from './core.js';
 
 const PAGE = 24, STEPS = 28;
 const F = { q: '', cat: '', brands: new Set(), make: '', model: '', year: '', type: '', stated: false, lo: 0, hi: 100, priced: false, sort: 'rel', ...store.get('f', {}) }; F.brands = new Set(F.brands); F.q = '';
@@ -174,8 +174,8 @@ function route() {
   if (PAGES[k]) $('#v-page').innerHTML = `<div class="page">${PAGES[k]()}</div>`;
   $$('.x-links a').forEach(a => a.hash === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (k === 'shop') car?.resize();
 }
-function redraw() { // after live data: leave a page alone while someone types in it
-  if (!$('#v-shop').hidden && scrollY < 200) refresh(true); else if (!$('#v-shop').hidden) $$('#grid .x-card').forEach(e => { const i = D.by.get(e.dataset.c), b = $('.pp', e); if (i && b) b.innerHTML = buy(i) });
+function redraw(all) { // after live data: leave a page alone while someone types in it. `all`: the item list changed
+  if (!$('#v-shop').hidden && (all === true || scrollY < 200)) refresh(true); else if (!$('#v-shop').hidden) $$('#grid .x-card').forEach(e => { const i = D.by.get(e.dataset.c), b = $('.pp', e); if (i && b) b.innerHTML = buy(i) });
   if (PAGES[location.hash.slice(1)] && !$('#v-page').contains(document.activeElement)) route(); badge() }
 function badge() { const n = cart.lines().reduce((a, l) => a + l.q, 0), e = $('#cn'); e.hidden = !n; e.textContent = n > 99 ? '99+' : n }
 function texts() {
@@ -228,8 +228,8 @@ $('.carband').classList.toggle('fold', store.get('caroff', false)); delete F.mk;
 loadCatalog().then(() => { max = Math.max(1e6, D.items.map(i => i.price).sort((a, b) => a - b)[D.items.length * .998 | 0]); badge(); if (F.model && !model()) Object.assign(F, NOCAR); stage(); refresh(); route(); (window.requestIdleCallback || setTimeout)(loadCar); connect() })
   .catch(e => { console.error(e); $('#grid').innerHTML = `<div class="x-none"><h2>${t('Katalog gagal dimuat', 'The catalogue did not load')}</h2><p class="mut">${t('Periksa koneksi, lalu muat ulang halaman.', 'Check your connection, then reload the page.')}</p></div>` });
 async function loadMe() { try { session.me = await api.get('/api/me'); if (session.me.profile) adopt(session.me.profile) } catch (e) { console.warn('me', e) } if (PAGES[location.hash.slice(1)]) route() }
-async function live() { // seller prices and free stock
-  const [p, s] = await Promise.all([api.get('/api/prices'), api.get('/api/stock')]); for (const i of D.items) { i.price = i.base; i.hide = false; i.img = '' } applyPrices(p); applyStock(s.v, s.asof); redraw() }
+async function live() { // synced items, seller prices and free stock
+  const [fresh, p, s] = await Promise.all([loadItems().catch(() => false), api.get('/api/prices'), api.get('/api/stock')]); for (const i of D.items) { i.price = i.base; i.hide = false; i.img = '' } applyPrices(p); applyStock(s.v, s.asof); redraw(fresh) }
 async function connect() {
   api.get('/api/config').then(c => { session.config = c; if (location.hash === '#account') route() }, () => { }); loadMe();
   const tick = () => live().catch(e => console.warn('live', e)); await tick(); setInterval(() => document.hidden || tick(), 60000) }

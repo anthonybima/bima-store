@@ -31,14 +31,32 @@ export const STATUS = { // order status key: [id, en]
 export const D = { items: [], by: new Map(), models: [], asof: '2026-11-13', priceAsof: '2026-12-30' };
 const small = new Set(['CV', 'IC', 'AC', 'A/C', 'CM', 'CO', 'BMC', 'TMC', 'CDI', 'ABS', 'V-BELT', 'JP', 'W/CYL', 'CVT', 'PTO', 'RH', 'LH', 'ASSY', 'O-RING']);
 const title = s => s.replace(/(\w{3,})\s*\/\s*(\w{3,})/g, '$1 / $2').replace(/(\w)\(/g, '$1 (').split(' ').map(w => small.has(w) ? w : w.replace(/[A-Z][A-Z']*/g, (m, i) => m[0] + m.slice(1).toLowerCase())).join(' ');
+let base = [], cars = null, itemsTag = ''; // the static rows and car lists, and the live changes last merged
+const item = a => { const [c, name, brand, type, oem, app, unit, cat, base, stock, shop, pid, ill, , pn = 0] = a;
+  return { c, name, brand, type, title: title(type), oem, app, unit, cat, base, price: base, stock, shop, pid, ill, pn, fits: [], hide: false, img: '', hay: `${c} ${name} ${oem} ${type} ${app} ${brand}`.toUpperCase() } };
+// static rows + /api/items. Items keep their object, live stock, hide and photo; the caller applies seller prices again.
+function merge({ rows = [], gone = [], cars: own = {} } = {}) {
+  const all = new Map(base.map(a => [a[0], a])); for (const a of rows) all.set(a[0], a); for (const c of gone) all.delete(c);
+  const keys = new Map(D.models.map((m, k) => [m.key, k]));
+  const model = ([make, name, kind]) => { const key = make + '|' + name; if (!keys.has(key)) keys.set(key, D.models.push({ make, name, kind, key }) - 1); return keys.get(key) };
+  D.items = [...all.values()].map(a => { const next = item(a), old = D.by.get(next.c), F = own[next.c] || cars?.fits[next.c] || [];
+    for (let k = 0; k < F.length; k += 4) next.fits.push(own[next.c] ? [model(F[k]), F[k + 1], F[k + 2], F[k + 3]] : [F[k], F[k + 1], F[k + 2], cars.notes[F[k + 3]]]);
+    return old ? Object.assign(old, next, { stock: old.stock, hide: old.hide, img: old.img }) : next });
+  D.by.clear(); for (const i of D.items) D.by.set(i.c, i);
+}
+/** Merges the live changes of items and prices; true when they are new. */
+export async function loadItems() {
+  const r = await fetch('/api/items'); if (!r.ok) throw new Error('items ' + r.status);
+  const tag = r.headers.get('etag'); if (tag === itemsTag) return false;
+  merge(await r.json()); itemsTag = tag; return true;
+}
 export async function loadCatalog() {
-  const cars = fetch('data/cars.json').then(r => r.ok ? r.json() : null).catch(() => null); // the shop also works without the car lists
+  const lists = fetch('data/cars.json').then(r => r.ok ? r.json() : null).catch(() => null); // the shop also works without the car lists
   const r = await fetch('data/catalog.json'); if (!r.ok) throw new Error('catalog ' + r.status);
-  D.items = (await r.json()).map(a => { const [c, name, brand, type, oem, app, unit, cat, base, stock, shop, pid, ill, , pn = 0] = a;
-    return { c, name, brand, type, title: title(type), oem, app, unit, cat, base, price: base, stock, shop, pid, ill, pn, fits: [], hide: false, img: '', hay: `${c} ${name} ${oem} ${type} ${app} ${brand}`.toUpperCase() } });
-  for (const i of D.items) D.by.set(i.c, i);
-  const c = await cars; if (!c) return; D.models = c.models.map(([make, name, kind]) => ({ make, name, kind, key: make + '|' + name }));
-  for (const [code, F] of Object.entries(c.fits)) { const i = D.by.get(code); if (i) for (let k = 0; k < F.length; k += 4) i.fits.push([F[k], F[k + 1], F[k + 2], c.notes[F[k + 3]]]) }
+  base = await r.json(); cars = await lists;
+  D.models = (cars?.models || []).map(([make, name, kind]) => ({ make, name, kind, key: make + '|' + name }));
+  itemsTag = '';
+  await loadItems().catch(e => { console.warn(e); merge() }); // without it the static catalogue stands
 }
 // ---- cars. A fit is [model index, first year (0 = not stated), last year (9999 = still made), note from the ERP text]
 export const fitYears = ([, a, b]) => !a ? '' : b === 9999 ? `${a}–${t('sekarang', 'now')}` : a === b ? `${a}` : `${a}–${b}`;
