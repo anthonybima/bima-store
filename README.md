@@ -19,5 +19,8 @@ Serve HTTPS: the cookies are `Secure` outside `DEV=1`.
 - Only `/login.html`, `/login.css`, `/login.js` are public on the seller site.
 - Inline event handlers are blocked by the CSP. Restart after editing inline scripts.
 
+Online payment (optional): set `MIDTRANS_SERVER_KEY` (sandbox unless `MIDTRANS_PRODUCTION=1`). The seller enters
+the shipping cost before a delivery order can be paid.
+
 Data lives in `DATA_DIR/store.sqlite`; back up the whole volume.
 `seed/` is private: git ignores it. The repository holds only `seed.enc` (AES-256-GCM), opened with `SEED_KEY` on the first start.

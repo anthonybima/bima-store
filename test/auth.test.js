@@ -138,7 +138,7 @@ test('sign-in is off when not configured', async () => {
   const off = await startApp({ GOOGLE_CLIENT_ID: '', WA_TOKEN: '', SELLER_PASSWORD_HASH: '' });
   try {
     const c = off.client();
-    assert.deepEqual((await c.get('/api/config')).body, { google: false, whatsapp: false });
+    assert.deepEqual((await c.get('/api/config')).body, { google: false, whatsapp: false, payment: false });
     assert.equal((await c.get('/auth/google')).status, 404);
     assert.equal((await c.call('POST', '/auth/whatsapp/start', { phone: '08123456789' })).status, 404);
     const login = await off.client(off.seller).call('POST', '/api/login', { user: 'admin', password: '' });

@@ -22,6 +22,8 @@ services:
       WA_PHONE_ID: ${WA_PHONE_ID:-}
       WA_TOKEN: ${WA_TOKEN:-}
       WA_TEMPLATE: ${WA_TEMPLATE:-}
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      MIDTRANS_PRODUCTION: ${MIDTRANS_PRODUCTION:-}
     entrypoint:
       - /bin/sh
       - -c

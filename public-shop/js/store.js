@@ -132,10 +132,14 @@ function pgCart() { const L = cart.lines();
   return `<h1>${t('Keranjang', 'Cart')}</h1><div class="x-two"><div class="page"><div class="box">${L.map(({ i, q }) => line(i, q, `<b>${rp(q * i.price)}</b><span class="qty"><button type="button" data-cq="-1" aria-label="−1">−</button><input value="${q}" inputmode="numeric" data-ci id="ci-${i.c}" aria-label="${t('Jumlah', 'Quantity')} ${esc(i.name)}"><button type="button" data-cq="1" aria-label="+1">+</button></span>`)).join('')}</div>
   <div class="box"><h2 style="margin-bottom:12px">${t('Data penerima', 'Recipient')}</h2><form class="co" id="co"><div class="f seg">${dlv()}</div>${contactFields(ship)}${field('note', t('Catatan (boleh kosong)', 'Note (optional)'), 'maxlength="240"', 'f')}</form></div></div>
   <div class="box"><h2>${t('Ringkasan', 'Summary')}</h2><div class="tot"><span>${t('Barang', 'Items')} (${num(L.reduce((a, l) => a + l.q, 0))})</span><span>${rp(T)}</span></div><div class="tot"><span>${t('Ongkos kirim', 'Shipping')}</span><span class="mut">${ship ? t('dikonfirmasi penjual', 'confirmed by the seller') : t('ambil di toko', 'pick up in store')}</span></div><div class="tot g"><span>Total</span><span>${rp(T)}</span></div>
-  <p class="note" style="margin:12px 0">${t('Bayar di muka. Barang diproses setelah pembayaran diterima. Penjual mengirim cara bayar lewat WhatsApp.', 'Prepaid. We process the order once payment arrives. The seller sends payment details on WhatsApp.')}</p><button class="x-btn x-wide" style="margin:0" form="co" id="place">${t('Buat pesanan', 'Place order')}</button><p class="mut" style="margin-top:10px">${t('Dengan memesan, Anda setuju data ini dipakai untuk memproses pesanan dan pengiriman.', 'By ordering, you agree that this data is used to process and deliver your order.')}</p></div></div>` }
+  <p class="note" style="margin:12px 0">${!session.config.payment ? t('Bayar di muka. Barang diproses setelah pembayaran diterima. Penjual mengirim cara bayar lewat WhatsApp.', 'Prepaid. We process the order once payment arrives. The seller sends payment details on WhatsApp.') : ship ? t('Bayar di muka. Bayar online setelah penjual mengonfirmasi ongkos kirim.', 'Prepaid. Pay online after the seller confirms the shipping cost.') : t('Bayar di muka. Anda langsung membayar online setelah memesan.', 'Prepaid. You pay online right after ordering.')}</p><button class="x-btn x-wide" style="margin:0" form="co" id="place">${t('Buat pesanan', 'Place order')}</button><p class="mut" style="margin-top:10px">${t('Dengan memesan, Anda setuju data ini dipakai untuk memproses pesanan dan pengiriman.', 'By ordering, you agree that this data is used to process and deliver your order.')}</p></div></div>` }
 const dlv = () => [['ship', 'Kirim', 'Deliver'], ['pickup', 'Ambil di toko', 'Pick up']].map(([k, a, b]) => `<button type="button" data-dl="${k}" aria-pressed="${(buyer.delivery || 'ship') === k}">${t(a, b)}</button>`).join('');
 function pgOrders() { const L = session.me.orders;
-  return `<h1>${t('Pesanan saya', 'My orders')}</h1>` + (L.length ? L.map(o => { const st = STATUS[o.status] || STATUS.wait; return `<div class="box"><div class="bh"><h2>${esc(o.id)}</h2><span class="st">${t(...st)}</span></div><p class="mut">${new Date(o.at).toLocaleString(lang === 'en' ? 'en-GB' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' })}${o.resi ? ` · Resi ${esc(o.resi)}` : ''}</p>${(o.items || []).map(x => { const i = D.by.get(x.c); return `<div class="tot"><span>${x.q | 0} × ${esc(i ? i.title + ' ' + i.name : x.c)}</span><span>${rp(x.q * x.p)}</span></div>` }).join('')}<div class="tot g"><span>Total</span><span>${rp(+o.total || 0)}</span></div>${(o.status || 'wait') === 'wait' ? `<div class="act"><a class="x-btn" target="_blank" rel="noopener" href="${wa(waText(o))}">${ico('chat')}${t('Kirim ke WhatsApp penjual', 'Send to the seller on WhatsApp')}</a></div>` : ''}</div>` }).join('') : empty(t('Belum ada pesanan', 'No orders yet'), t('Pesanan Anda dan statusnya muncul di sini.', 'Your orders and their status appear here.'))) }
+  return `<h1>${t('Pesanan saya', 'My orders')}</h1>` + (L.length ? L.map(o => { const st = STATUS[o.status] || STATUS.wait; const due = session.config.payment && (o.status || 'wait') === 'wait', sum = (+o.total || 0) + (due && o.ship || 0); return `<div class="box"><div class="bh"><h2>${esc(o.id)}</h2><span class="st">${t(...st)}</span></div><p class="mut">${new Date(o.at).toLocaleString(lang === 'en' ? 'en-GB' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' })}${o.resi ? ` · Resi ${esc(o.resi)}` : ''}</p>${(o.items || []).map(x => { const i = D.by.get(x.c); return `<div class="tot"><span>${x.q | 0} × ${esc(i ? i.title + ' ' + i.name : x.c)}</span><span>${rp(x.q * x.p)}</span></div>` }).join('')}${due ? shipLines(o) : ''}<div class="tot g"><span>Total</span><span>${rp(sum)}</span></div>${(o.status || 'wait') === 'wait' ? `<div class="act">${due && o.payable ? payButton(o) : ''}<a class="x-btn${due ? ' alt' : ''}" target="_blank" rel="noopener" href="${wa(waText(o))}">${ico('chat')}${t('Kirim ke WhatsApp penjual', 'Send to the seller on WhatsApp')}</a></div>` : ''}</div>` }).join('') : empty(t('Belum ada pesanan', 'No orders yet'), t('Pesanan Anda dan statusnya muncul di sini.', 'Your orders and their status appear here.'))) }
+function shipLines(o) {
+  const goods = `<div class="tot"><span>${t('Barang', 'Items')}</span><span>${rp(+o.total || 0)}</span></div>`;
+  return o.delivery !== 'ship' ? goods : `${goods}<div class="tot"><span>${t('Ongkos kirim', 'Shipping')}</span>${o.ship == null ? `<span class="mut">${t('menunggu ongkir dari penjual', "waiting for the seller's shipping cost")}</span>` : `<span>${rp(o.ship)}</span>`}</div>` }
+const payButton = o => `<button type="button" class="x-btn" data-pay="${esc(o.id)}"${paying ? ' disabled' : ''}>${paying === o.id ? t('Membuka pembayaran…', 'Opening payment…') : t('Bayar sekarang', 'Pay now')}</button>${session.config.payment === 'sandbox' ? `<span class="mut">${t('MODE UJI', 'TEST MODE')}</span>` : ''}`;
 function pgFav() { const L = [...fav].map(c => D.by.get(c)).filter(i => i && !i.hide); return `<h1>${t('Favorit', 'Favourites')}</h1>` + (L.length ? `<div class="grid">${L.map(card).join('')}</div>` : empty(t('Belum ada favorit', 'No favourites yet'), t('Tekan ikon hati pada barang untuk menyimpannya.', 'Press the heart on an item to save it.'))) }
 const waText = o => `Halo Bima Bearindo Jaya, pesanan website ${o.id}:\n${o.items.map(x => { const i = D.by.get(x.c); return `• ${x.q} ${i?.unit || ''} ${i?.name || ''} (${x.c}) @ ${rp(x.p)}` }).join('\n')}\nTotal ${rp(o.total)}\n${o.name}, ${o.phone}\n${o.delivery === 'pickup' ? 'Ambil di toko' : o.address + ', ' + o.city}${o.note ? '\nCatatan: ' + o.note : ''}\nchat from website`;
 
@@ -145,12 +149,26 @@ async function place(btn) {
   const L = cart.lines(); if (btn.disabled || !L.length) return; btn.disabled = true; btn.textContent = t('Menyimpan…', 'Saving…');
   const pickup = buyer.delivery === 'pickup', body = { name: buyer.name, phone: buyer.phone, ...(pickup ? { address: '', city: '' } : shipTo()), delivery: pickup ? 'pickup' : 'ship', note: buyer.note || '', items: L.map(l => ({ c: l.i.c, q: l.q })), total: total(L), profile: contact() };
   const sig = JSON.stringify(body); if (sig !== keyFor) { keyFor = sig; orderKey = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('') }
-  try { const o = await api.post('/api/orders', body, { 'Idempotency-Key': orderKey }); keyFor = ''; if (!session.me.orders.some(x => x.id === o.id)) session.me.orders.unshift(o); buyer.note = ''; keep(); cart.clear(); location.hash = '#orders'; toast(t('Pesanan terkirim. Menunggu pembayaran.', 'Order sent. Awaiting payment.')); loadMe() }
+  try { const o = await api.post('/api/orders', body, { 'Idempotency-Key': orderKey }); keyFor = ''; if (!session.me.orders.some(x => x.id === o.id)) session.me.orders.unshift(o); buyer.note = ''; keep(); cart.clear(); location.hash = '#orders';
+    if (session.config.payment && pickup) return void pay(o.id);
+    toast(session.config.payment ? t('Pesanan terkirim. Penjual mengonfirmasi ongkir dulu, lalu Anda bisa membayar.', 'Order sent. The seller confirms the shipping cost first, then you can pay.') : t('Pesanan terkirim. Menunggu pembayaran.', 'Order sent. Awaiting payment.')); loadMe() }
   catch (e) {
     const x = e.data || {}; if (x.error === 'stock' || x.error === 'price_changed') { await live(); for (const i of x.items || []) { const it = D.by.get(i.c); if (it) it.stock = i.available; if (cart.q[i.c] > i.available) cart.set(i.c, i.available) } route() }
     else { btn.disabled = false; btn.textContent = t('Buat pesanan', 'Place order') }
     toast(x.error === 'stock' ? t('Stok berubah. Jumlah sudah disesuaikan, periksa lagi.', 'Stock changed. Quantities were adjusted, please check.') : x.error === 'price_changed' ? t('Harga berubah. Periksa total lalu pesan lagi.', 'A price changed. Check the total and order again.') : e.status === 429 ? t('Terlalu sering. Coba lagi sebentar.', 'Too many tries. Wait a moment.') : t('Belum terkirim. Periksa isian dan koneksi, lalu coba lagi.', 'Not sent. Check the fields and your connection, then try again.')) }
 }
+
+// The server decides the amount; this only opens its payment page.
+let paying = '';
+async function pay(id) {
+  if (paying) return; paying = id; route();
+  try { location.assign((await api.post(`/api/orders/${id}/pay`, {})).url) }
+  catch (e) {
+    paying = ''; const x = e.data?.error;
+    toast(x === 'stock' ? t('Stok barang pesanan ini sudah tidak cukup. Hubungi penjual.', 'There is no longer enough stock for this order. Contact the seller.') : x === 'shipping' ? t('Ongkos kirim berubah atau belum diisi. Periksa lagi.', 'The shipping cost changed or is not set yet. Please check.') : x === 'status' ? t('Status pesanan sudah berubah.', 'The order status has changed.') : e.status === 429 ? t('Terlalu sering. Coba lagi nanti.', 'Too many tries. Try again later.') : t('Pembayaran belum bisa dibuka. Coba lagi.', 'Payment could not be opened. Try again.'));
+    loadMe() }
+}
+addEventListener('pageshow', e => { if (e.persisted && paying) { paying = ''; loadMe() } }); // back from the payment page
 
 // ---------- routing and text
 // ---------- brand showcase
@@ -192,6 +210,7 @@ addEventListener('hashchange', () => { route(); scrollTo(0, 0) }); addEventListe
 document.addEventListener('click', e => {
   const b = e.target.closest('button,a'); if (!b) { const h = e.target.closest('.x-card .ph'); if (h) return open(h.parentNode.dataset.c); if (e.target === $('#dlg')) $('#dlg').close(); return } const d = b.dataset;
   if (d.buy) { cart.add(d.buy); b.classList.add('in'); toast(`${t('Masuk keranjang', 'Added to cart')} · ${cart.q[d.buy]} ${D.by.get(d.buy).unit}`) }
+  else if (d.pay) pay(d.pay);
   else if (d.fav) { fav.has(d.fav) ? fav.delete(d.fav) : fav.add(d.fav); store.set('fav', [...fav]); b.setAttribute('aria-pressed', fav.has(d.fav)) }
   else if (d.open) open(d.open); else if ('x' in d) $('#dlg').close();
   else if (d.q) $('#dq').value = Math.max(1, (parseInt($('#dq').value) || 1) + +d.q);
@@ -223,13 +242,17 @@ $('#lang').onclick = () => { setLang(lang === 'id' ? 'en' : 'id'); texts(); refr
 jumpBar($('#jump'), k => { if (k === '.carband' && folded()) { fold(false); stage() } if (k === '#side') $('#side').classList.add('open') });
 
 // ---------- start
+const returned = location.search.includes('pay=return');
+if (returned) history.replaceState(null, '', '/#orders');
 $('#balls').innerHTML = Array.from({ length: 8 }, (_, k) => `<circle cx="${20 + 12.3 * Math.cos(k * Math.PI / 4)}" cy="${20 + 12.3 * Math.sin(k * Math.PI / 4)}" r="2.2"/>`).join('');
 $('.carband').classList.toggle('fold', store.get('caroff', false)); delete F.mk; texts(); $('#grid').innerHTML = '<div class="sk"></div>'.repeat(8);
 loadCatalog().then(() => { max = Math.max(1e6, D.items.map(i => i.price).sort((a, b) => a - b)[D.items.length * .998 | 0]); badge(); if (F.model && !model()) Object.assign(F, NOCAR); stage(); refresh(); route(); (window.requestIdleCallback || setTimeout)(loadCar); connect() })
   .catch(e => { console.error(e); $('#grid').innerHTML = `<div class="x-none"><h2>${t('Katalog gagal dimuat', 'The catalogue did not load')}</h2><p class="mut">${t('Periksa koneksi, lalu muat ulang halaman.', 'Check your connection, then reload the page.')}</p></div>` });
 async function loadMe() { try { session.me = await api.get('/api/me'); if (session.me.profile) adopt(session.me.profile) } catch (e) { console.warn('me', e) } if (PAGES[location.hash.slice(1)]) route() }
+async function afterPayment() { // ask the server to look the payment up, in case Midtrans' notice is late
+  await loadMe(); await Promise.allSettled(session.me.orders.filter(o => o.payable).map(o => api.post(`/api/orders/${o.id}/check`, {}))); await loadMe() }
 async function live() { // seller prices and free stock
   const [p, s] = await Promise.all([api.get('/api/prices'), api.get('/api/stock')]); for (const i of D.items) { i.price = i.base; i.hide = false; i.img = '' } applyPrices(p); applyStock(s.v, s.asof); redraw() }
 async function connect() {
-  api.get('/api/config').then(c => { session.config = c; if (location.hash === '#account') route() }, () => { }); loadMe();
+  api.get('/api/config').then(c => { session.config = c; if (location.hash === '#account' || (c.payment && PAGES[location.hash.slice(1)] && !$('#v-page').contains(document.activeElement))) route() }, () => { }); returned ? afterPayment() : loadMe();
   const tick = () => live().catch(e => console.warn('live', e)); await tick(); setInterval(() => document.hidden || tick(), 60000) }

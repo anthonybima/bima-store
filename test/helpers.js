@@ -12,7 +12,7 @@ import { hashPassword } from '../lib/password.js';
 const fixtures = fileURLToPath(new URL('fixtures', import.meta.url));
 export const PASSWORD = 'correct horse';
 
-async function fakeServer(handler) {
+export async function fakeServer(handler) {
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;

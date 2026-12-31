@@ -175,7 +175,7 @@ function readStockReport(text) {
   return { rows: rows.length, w, unknown: unknown.size, bad };
 }
 
-export async function mountSeller(root, { db, uid, demo }) {
+export async function mountSeller(root, { db, uid, demo, payment }) {
   root.classList.add('seller');
   root.innerHTML = `<p class="card">${t('Memuat...', 'Loading...')}</p>`;
   try { if (!D.items.length) await loadCatalog() } catch (e) { root.innerHTML = `<p class="card bad">${esc(e.message)}</p>` }
@@ -190,7 +190,7 @@ export async function mountSeller(root, { db, uid, demo }) {
     over: Object.create(null), orders: new Map(), customers: new Map(), ostate: new Map(), inv: new Map(), assets: null, downloads: null,
     b: { q: '' }, v: { q: '' },
     c: { q: '', type: '', gender: '', province: '', sort: 'new', sel: '' },
-    o: { status: '', q: '', sel: '', prio: null, mode: '', ask: '', resi: '', busy: '', manual: '' },
+    o: { status: '', q: '', sel: '', prio: null, mode: '', ask: '', resi: '', ship: null, busy: '', manual: '' },
     f: { q: '', cat: '', brand: '', model: '', state: '', page: 0, list: [] }, k: { q: '', cat: '', brand: '', model: '', page: 0, list: [], open: new Set() },
     picked: new Set(), scope: 'picked', pending: null, bulkBusy: '', saving: new Set(), imp: null, draft: null, setBusy: false,
   };
@@ -250,6 +250,8 @@ export async function mountSeller(root, { db, uid, demo }) {
   const statusOf = id => { const s = S.ostate.get(id)?.status; return s && Object.hasOwn(STATUS, s) ? s : 'wait' };
   const orderList = () => [...S.orders.values()].sort((a, b) => b.at.localeCompare(a.at));
   const statusBadge = id => badge(stName(statusOf(id)), 's-' + statusOf(id));
+  // null until the seller has entered it; pick-up orders have none
+  const shipOf = o => o.delivery === 'pickup' ? 0 : Number.isSafeInteger(S.ostate.get(o.id)?.ship) && S.ostate.get(o.id).ship >= 0 ? S.ostate.get(o.id).ship : null;
   const paidOf = o => SOLD.includes(statusOf(o.id)) ? Number(S.ostate.get(o.id)?.paid ?? o.total) || 0 : 0;
   const orderRow = (o, prefix, title = o.name || '-', current) => `<li><button type="button" data-act="open" data-arg="${o.id}" id="${prefix}-${o.id}"${current === undefined ? '' : ` aria-current="${current}"`}><span><b>${esc(title)}</b><small>${title === o.id ? '' : o.id + ' · '}${when(o.at)}</small></span><span class="end"><b>${rp(o.total)}</b>${statusBadge(o.id)}</span></button></li>`;
 
@@ -339,8 +341,16 @@ export async function mountSeller(root, { db, uid, demo }) {
     return `<article class="invoice"><header><b>${esc(b.name)}</b>${badge(bName(v.branch))}</header><ul>${v.lines.map(l => `<li><div><b>${esc(nameOf(l.c))}</b><small>${esc(l.c)} · ${num(l.q)} ${esc(unitOf(l.c))} × ${rp(l.p)}</small><small class="pick">${l.wh.map(([g, n]) => `<span>${esc(g)} ×${num(n)}</span>`).join('')}</small></div><b>${rp(l.q * l.p)}</b></li>`).join('')}</ul>
       <dl>${b.ppn ? `<dt>DPP</dt><dd>${rp(v.dpp)}</dd><dt>PPN 11%</dt><dd>${rp(v.ppn)}</dd>` : ''}<dt><b>Total</b>${b.ppn ? ` <small>${t('termasuk PPN 11%', 'includes 11% PPN')}</small>` : ''}</dt><dd><b>${rp(v.total)}</b></dd></dl></article>` };
 
+  function payAlerts(rec, ship) {
+    return [rec.test && t('Pembayaran uji (sandbox). Jangan kirim barang.', 'Test payment (sandbox). Do not send the goods.'),
+      rec.extraPaid && `${t('Ada pembayaran tambahan, kembalikan dananya', 'There is an extra payment, refund it')}: ${rp(rec.extraPaid.amount)} (${esc(rec.extraPaid.id)}).`,
+      rec.refund && `${t('Midtrans melaporkan pengembalian dana', 'Midtrans reports a refund')}: ${esc(rec.refund)}.`,
+      typeof rec.shipPaid === 'number' && rec.shipPaid !== (ship ?? 0) && `${t('Ongkir yang dibayar berbeda dari ongkir sekarang. Dibayar', 'The shipping paid differs from the current cost. Paid')} ${rp(rec.shipPaid)}.`,
+    ].filter(Boolean).map(text => `<p class="alert">${text}</p>`).join('');
+  }
   function detailHTML(o) {
     const st = statusOf(o.id), rec = S.ostate.get(o.id) || {}, saved = S.inv.get(o.id), busy = !!S.o.busy, ready = S.ready.private && S.ready.ostate;
+    const ship = shipOf(o), due = o.total + (ship || 0);
     const lines = o.items.map(x => {
       const i = D.by.get(x.c), marks = !i ? [t('Barang tidak dikenal', 'Unknown item')] : [i.hide && t('Disembunyikan', 'Hidden'), x.p !== i.price && t('Harga berbeda', 'Price differs')].filter(Boolean);
       return `<tr class="${marks.length ? 'mark' : ''}">${td(t('Barang', 'Item'), itemCell(i, x.c, marks.map(m => badge(m, 'yellow')).join('')), 'wide')}${td(t('Jumlah', 'Qty'), `${num(x.q)} ${esc(i?.unit || '')}`)}${td(t('Harga pesanan', 'Order price'), rp(x.p))}${td(t('Harga toko kini', 'Shop price now'), i ? rp(i.price) : '-')}${td(t('Subtotal', 'Subtotal'), rp(x.q * x.p))}</tr>` }).join('');
@@ -348,14 +358,18 @@ export async function mountSeller(root, { db, uid, demo }) {
     const head = card('', `<div class="dhead">${btn('close', t('Kembali', 'Back'), { cls: 'back', id: 'o-back' })}<div><h3>${o.id}</h3><small>${when(o.at)}</small></div>${statusBadge(o.id)}</div>
       ${o.dup ? `<p class="alert">${t('Nomor pesanan ini dipakai lebih dari satu kali. Hubungi pelanggan sebelum memproses.', 'This order number is used more than once. Contact the customer before processing.')}</p>` : ''}
       <dl class="who"><dt>${t('Pelanggan', 'Customer')}</dt><dd><button type="button" class="linklike" data-act="customer" data-arg="${esc(o.uid)}" id="o-customer">${esc(o.name || '-')}</button></dd><dt>${t('Telepon', 'Phone')}</dt><dd>${esc(o.phone || '-')}</dd><dt>${t('Alamat', 'Address')}</dt><dd>${esc([o.address, o.city].filter(Boolean).join(', ') || '-')}</dd>
-      <dt>${t('Pengiriman', 'Delivery')}</dt><dd>${o.delivery === 'pickup' ? t('Ambil sendiri', 'Pick up') : t('Dikirim', 'Shipped')}</dd>${o.note ? `<dt>${t('Catatan', 'Note')}</dt><dd>${esc(o.note)}</dd>` : ''}${rec.resi ? `<dt>${t('Nomor resi', 'Tracking number')}</dt><dd>${esc(rec.resi)}</dd>` : ''}</dl>
+      <dt>${t('Pengiriman', 'Delivery')}</dt><dd>${o.delivery === 'pickup' ? t('Ambil sendiri', 'Pick up') : t('Dikirim', 'Shipped')}</dd>${o.note ? `<dt>${t('Catatan', 'Note')}</dt><dd>${esc(o.note)}</dd>` : ''}${rec.resi ? `<dt>${t('Nomor resi', 'Tracking number')}</dt><dd>${esc(rec.resi)}</dd>` : ''}${rec.via === 'midtrans' ? `<dt>${t('Dibayar lewat', 'Paid through')}</dt><dd>Midtrans ${esc(rec.payType || '')} · ${when(rec.paidAt)}</dd>` : ''}</dl>
       ${table('', [t('Barang', 'Item'), t('Jumlah', 'Qty'), t('Harga pesanan', 'Order price'), t('Harga toko kini', 'Shop price now'), 'Subtotal'], lines)}
       <p class="total"><span>${t('Total pesanan', 'Order total')}</span><b>${rp(o.total)}</b></p>
+      ${o.delivery === 'ship' && ship !== null ? `<p class="total"><span>${t('Ongkos kirim', 'Shipping')}</span><b>${rp(ship)}</b></p><p class="total"><span>${t('Total dengan ongkir', 'Total with shipping')}</span><b>${rp(due)}</b></p>` : ''}
+      ${payAlerts(rec, ship)}
       ${changed ? `<p class="alert">${t('Pesanan berubah setelah dibayar. Dibayar', 'The order changed after payment. Paid')} ${rp(rec.paid)}.</p>` : ''}`);
+
+    const shipForm = st === 'wait' && o.delivery === 'ship' ? card(t('Ongkos kirim', 'Shipping'), `<div class="row end-row">${field('o-shipfee', t('Ongkos kirim (Rp)', 'Shipping cost (Rp)'), `<input id="o-shipfee" data-shipfee inputmode="numeric" maxlength="15" value="${esc(S.o.ship ?? (ship === null ? '' : num(ship)))}">`, 'grow')}${btn('saveship', S.o.busy === 'saveship' ? t('Menyimpan...', 'Saving...') : t('Simpan', 'Save'), { off: busy || !ready, id: 'o-shipsave' })}</div>`) : '';
 
     let action = '';
     if (st === 'wait' || (st === 'paid' && changed)) action = card(t('Pembayaran', 'Payment'), S.o.ask === 'paid'
-      ? confirmRow(`${t('Sudah menerima pembayaran sebesar', 'Have you received payment of')} <b>${rp(o.total)}</b>?`, 'paid', 'unask', t('Ya, sudah lunas', 'Yes, it is paid'), { busy })
+      ? confirmRow(`${t('Sudah menerima pembayaran sebesar', 'Have you received payment of')} <b>${rp(due)}</b>?`, 'paid', 'unask', t('Ya, sudah lunas', 'Yes, it is paid'), { busy })
       : `<p class="muted">${t('Toko ini prabayar. Invoice baru bisa dibuat setelah pembayaran diterima.', 'This shop is prepaid. Invoices can be created only after payment is received.')}</p>${btn('ask', t('Tandai lunas', 'Mark as paid'), { cls: 'primary', arg: 'paid', off: busy || !ready, id: 'o-paid' })}`);
 
     let invoicing = '';
@@ -364,7 +378,7 @@ export async function mountSeller(root, { db, uid, demo }) {
       invoicing = card(t('Pembagian invoice', 'Invoice split'), `${prioHTML('order', p.prio, p.mode, busy)}
         ${short ? `<div class="alert" role="alert"><b>${t('Stok tidak cukup, invoice belum bisa dibuat.', 'Not enough stock, invoices cannot be created yet.')}</b><ul>${p.short.map(s => `<li>${esc(s.c)} ${esc(nameOf(s.c))}: ${t('kurang', 'short by')} ${num(s.q)} ${esc(unitOf(s.c))}</li>`).join('')}</ul></div>` : ''}
         <div class="invoices">${p.invoices.map(invoiceCard).join('')}</div>
-        ${st === 'paid' ? btn('invoice', S.o.busy === 'invoice' ? t('Menyimpan...', 'Saving...') : t('Buat invoice', 'Create invoices'), { cls: 'primary', off: busy || !!short || changed || o.dup || !ready, id: 'o-invoice' }) : `<p class="muted">${t('Pratinjau. Tandai lunas untuk membuat invoice.', 'Preview. Mark as paid to create invoices.')}</p>`}`);
+        ${st === 'paid' ? btn('invoice', S.o.busy === 'invoice' ? t('Menyimpan...', 'Saving...') : t('Buat invoice', 'Create invoices'), { cls: 'primary', off: busy || !!short || changed || o.dup || rec.test || !ready, id: 'o-invoice' }) : `<p class="muted">${t('Pratinjau. Tandai lunas untuk membuat invoice.', 'Preview. Mark as paid to create invoices.')}</p>`}`);
     } else if (saved) {
       const qty = sum(saved.invoices, v => sum(v.lines, l => l.q)), value = sum(saved.invoices, v => v.total);
       invoicing = card(t('Invoice', 'Invoices'), `${qty !== sum(o.items, x => x.q) || value !== o.total ? `<p class="alert">${t('Pesanan pelanggan sekarang berbeda dari invoice yang tersimpan.', 'The customer order now differs from the saved invoices.')}</p>` : ''}
@@ -379,10 +393,10 @@ export async function mountSeller(root, { db, uid, demo }) {
     const cancel = st === 'done' || st === 'cancelled' ? '' : S.o.ask === 'cancel'
       ? confirmRow(t('Batalkan pesanan ini?', 'Cancel this order?') + (SOLD.includes(st) ? ' ' + t('Pembayaran sudah diterima, pengembalian dana diurus terpisah.', 'Payment was received; handle the refund separately.') : ''), 'cancel', 'unask', t('Ya, batalkan', 'Yes, cancel it'), { busy, danger: true })
       : btn('ask', t('Batalkan pesanan', 'Cancel order'), { cls: 'text-red', arg: 'cancel', off: busy || !ready, id: 'o-cancel' });
-    return head + action + invoicing + (next || cancel ? card('', next + cancel, 'actions') : '');
+    return head + shipForm + action + invoicing + (next || cancel ? card('', next + cancel, 'actions') : '');
   }
   function openOrder(id) {
-    if (S.o.sel !== id) Object.assign(S.o, { sel: id, prio: null, mode: '', ask: '', resi: '', manual: '' });
+    if (S.o.sel !== id) Object.assign(S.o, { sel: id, prio: null, mode: '', ask: '', resi: '', ship: null, manual: '' });
     show('orders'); toDetail();
   }
   const toDetail = () => { if (matchMedia('(max-width:999px)').matches) $('[data-part=detail]', root)?.scrollIntoView() };
@@ -396,9 +410,17 @@ export async function mountSeller(root, { db, uid, demo }) {
     if (!await write('ostate/' + id, rec, { merge: true })) return false;
     S.ostate.set(id, { ...S.ostate.get(id), ...rec }); toast(stName(status)); return true;
   };
+  async function saveShip() {
+    const id = S.o.sel, ship = parsePrice($('#o-shipfee', root).value);
+    if (ship === null) return toast(t('Ongkos kirim tidak valid', 'Invalid shipping cost'));
+    await orderAction('saveship', async () => {
+      if (!await write('ostate/' + id, { ship }, { merge: true })) return false;
+      S.ostate.set(id, { ...S.ostate.get(id), ship }); if (S.o.sel === id) S.o.ship = null; toast(t('Tersimpan', 'Saved')); return true;
+    });
+  }
   async function createInvoices(o) {
     const p = plan(o);
-    if (statusOf(o.id) !== 'paid' || p.short.length) return false;
+    if (statusOf(o.id) !== 'paid' || p.short.length || S.ostate.get(o.id)?.test) return false;
     const rec = { prio: p.prio, mode: p.mode, invoices: p.invoices, short: [], at: new Date().toISOString() };
     if (!await write('private/inv_' + o.id, rec)) return false;
     S.inv.set(o.id, rec);
@@ -640,11 +662,12 @@ export async function mountSeller(root, { db, uid, demo }) {
   }
 
   // ==== settings
+  const midtransRow = () => `<li><div><b>Midtrans</b><small>${S.payment ? t('Pelanggan membayar online lewat halaman Midtrans.', 'Customers pay online on the Midtrans page.') : t('Isi MIDTRANS_SERVER_KEY di server untuk mengaktifkan.', 'Set MIDTRANS_SERVER_KEY on the server to turn it on.')}</small></div>${S.payment === 'live' ? badge(t('Aktif', 'On'), 's-paid') : badge(S.payment ? t('Mode uji', 'Test mode') : t('Belum diatur', 'Not set up yet'), 'yellow')}</li>`;
   function paintSettings(el) {
     const d = S.draft || S.settings;
     const later = (label, text) => `<li><div><b>${label}</b><small>${text}</small></div>${badge(t('Belum diatur', 'Not set up yet'), 'yellow')}</li>`;
     setHTML(el, `${card(t('Pembagian invoice bawaan', 'Default invoice split'), `${prioHTML('set', d.prio, d.mode, S.setBusy)}<div class="row">${btn('saveset', S.setBusy ? t('Menyimpan...', 'Saving...') : t('Simpan', 'Save'), { cls: 'primary', off: !S.draft || S.setBusy || !S.ready.private, id: 'set-save' })}${S.draft && !S.setBusy ? btn('resetset', t('Batal', 'Cancel'), { id: 'set-undo' }) : ''}</div>`, 'j-split')}
-      ${card(t('Pembayaran', 'Payment'), `<ul class="rows"><li><div><b>${t('Hanya prabayar', 'Prepaid only')}</b><small>${t('Selalu aktif dan terkunci. Invoice dibuat setelah lunas.', 'Always on and locked. Invoices are created after payment.')}</small></div>${badge(t('Aktif, terkunci', 'On, locked'), 's-paid')}</li>${later(t('Metode pembayaran', 'Payment methods'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`, 'j-pay')}
+      ${card(t('Pembayaran', 'Payment'), `<ul class="rows"><li><div><b>${t('Hanya prabayar', 'Prepaid only')}</b><small>${t('Selalu aktif dan terkunci. Invoice dibuat setelah lunas.', 'Always on and locked. Invoices are created after payment.')}</small></div>${badge(t('Aktif, terkunci', 'On, locked'), 's-paid')}</li>${S.payment === undefined ? later(t('Metode pembayaran', 'Payment methods'), t('Akan diatur nanti.', 'To be set up later.')) : midtransRow()}</ul>`, 'j-pay')}
       ${card(t('Pengiriman', 'Shipping'), `<ul class="rows">${later(t('Kurir', 'Couriers'), t('Akan diatur nanti.', 'To be set up later.'))}</ul>`, 'j-ship')}`);
   }
   async function saveSettings() {
@@ -776,7 +799,8 @@ export async function mountSeller(root, { db, uid, demo }) {
     custcsv: () => download(`customers-${day(new Date())}.csv`, customerCSV()),
     ask: a => { S.o.ask = a; paint() },
     unask: () => { S.o.ask = ''; paint() },
-    paid: () => { const o = S.orders.get(S.o.sel); orderAction('paid', () => setStatus(o.id, 'paid', { paidAt: new Date().toISOString(), paid: o.total })) },
+    paid: () => { const o = S.orders.get(S.o.sel); orderAction('paid', () => setStatus(o.id, 'paid', { paidAt: new Date().toISOString(), paid: o.total, shipPaid: shipOf(o) ?? 0 })) },
+    saveship: saveShip,
     invoice: () => { const o = S.orders.get(S.o.sel); orderAction('invoice', () => createInvoices(o)) },
     ship: () => { const id = S.o.sel; orderAction('ship', () => setStatus(id, 'shipped', { resi: S.o.resi.trim() })) },
     done: () => { const id = S.o.sel; orderAction('done', () => setStatus(id, 'done')) },
@@ -816,6 +840,7 @@ export async function mountSeller(root, { db, uid, demo }) {
     const el = e.target, d = el.dataset;
     if (d.filter?.endsWith(':q')) { const name = d.filter[0]; clearTimeout(searchTimer); searchTimer = setTimeout(() => { S[name].q = el.value; S[name].page = 0; repage(name) }, 120) }
     else if ('resi' in d) S.o.resi = el.value;
+    else if ('shipfee' in d) S.o.ship = el.value;
     else if ('stockdate' in d && S.imp) S.imp.date = el.value;
   });
   on('change', e => {
@@ -851,6 +876,7 @@ export async function mountSeller(root, { db, uid, demo }) {
   watch('customers', docs => { S.customers = readCustomers(docs) });
   watch('ostate', docs => { S.ostate = new Map(docs.map(d => [d.id, d.data() || {}])) });
   for (const k of ['assets', 'downloads']) Promise.resolve(P[k]).then(v => { if (v && !dead) { S[k] = v; soon() } });
+  Promise.resolve(payment).then(v => { if (!dead) { S.payment = v; soon() } });
   show('home');
 
   return { reset, destroy() {
