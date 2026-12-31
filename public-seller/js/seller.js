@@ -3,6 +3,7 @@
 import { esc, $, $$, t, num, rp, D, SHOPS, STATUS, CATS, catName, countModels, bucket, applyPrices, applyStock, photo, photoTag, logo, P, toast, lang, loadCatalog, loadItems, jumpBar } from './core.js';
 import { BRANCHES, splitOrder } from './split.js';
 import { syncView } from './syncview.js';
+import { erpSend } from './erpsend.js';
 
 const ORDER_ID = /^WEB-[0-9]{6}-[A-Z0-9]{4,8}$/;
 const CODE = /BL\d{7}/i;
@@ -24,7 +25,7 @@ const FLAG_SHORT = { cost: ['Di bawah modal', 'Below cost'], gap: ['Harga jauh',
 const GENDERS = { m: ['Laki-laki', 'Male'], f: ['Perempuan', 'Female'] };
 const TYPES = { personal: ['Perorangan', 'Personal'], workshop: ['Bengkel', 'Workshop'], shop: ['Toko', 'Shop'], company: ['Perusahaan', 'Company'] };
 const AGES = [[0, 17, '<18'], [18, 24, '18-24'], [25, 34, '25-34'], [35, 44, '35-44'], [45, 54, '45-54'], [55, 200, '55+']];
-const PROFILE_TEXT = { name: 120, phone: 40, email: 160, company: 160, npwp: 40, address: 500, district: 100, city: 100, province: 100, postal: 12 };
+const PROFILE_TEXT = { name: 120, phone: 40, email: 160, company: 160, npwp: 40, taxName: 160, taxAddress: 400, address: 500, district: 100, city: 100, province: 100, postal: 12 };
 const STATES = [['', 'Semua', 'All'], ['noprice', 'Belum ada harga', 'No price yet'], ['changed', 'Harga diubah', 'Price changed'], ['hidden', 'Disembunyikan', 'Hidden'], ['nophoto', 'Belum ada foto', 'No photo'],
   ...Object.entries(FLAGS).map(([k, v]) => [k, ...v])];
 
@@ -120,6 +121,7 @@ function readOrders(docs) {
     if (!items.length) continue;
     const order = { id, uid: d.id, items, at: day(o.at) ? new Date(o.at).toISOString() : '', delivery: o.delivery === 'pickup' ? 'pickup' : 'ship', total: sum(items, x => x.q * x.p), dup: out.has(id) };
     for (const k of ['name', 'phone', 'address', 'city', 'note']) order[k] = str(o[k]);
+    if (o.tax?.npwp) order.tax = { npwp: str(o.tax.npwp, 20), name: str(o.tax.name, 160), address: str(o.tax.address, 400) };
     out.set(id, order);
   }
   return out;
@@ -177,7 +179,7 @@ function readStockReport(text) {
   return { rows: rows.length, w, unknown: unknown.size, bad };
 }
 
-export async function mountSeller(root, { db, uid, demo, payment }) {
+export async function mountSeller(root, { db, uid, demo, payment, erp }) {
   root.classList.add('seller');
   root.innerHTML = `<p class="card">${t('Memuat...', 'Loading...')}</p>`;
   try { if (!D.items.length) await loadCatalog() } catch (e) { root.innerHTML = `<p class="card bad">${esc(e.message)}</p>` }
@@ -339,7 +341,11 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     }
     return free;
   }
-  const plan = o => { const prio = S.o.prio || S.settings.prio, mode = S.o.mode || S.settings.mode; return { prio, mode, ...splitOrder(o.items, freeStock(o), prio, mode) } };
+  // a faktur pajak can only come from a PPN company, so those branches go first unless the seller chose an order
+  const prioOf = o => S.o.prio || (o.tax ? S.settings.prio.toSorted((a, b) => BRANCHES[b].ppn - BRANCHES[a].ppn) : S.settings.prio);
+  const fakturAlert = (o, invoices) => { const bad = o.tax ? invoices.filter(v => !BRANCHES[v.branch].ppn).map(v => bName(v.branch)).join(', ') : '';
+    return bad ? `<p class="alert">${t(`Bagian dari ${bad} tidak bisa dibuatkan faktur pajak (bukan PKP)`, `The part from ${bad} cannot get a faktur pajak (not a PPN company)`)}</p>` : '' };
+  const plan = o => { const prio = prioOf(o), mode = S.o.mode || S.settings.mode; return { prio, mode, ...splitOrder(o.items, freeStock(o), prio, mode) } };
   const invoiceCard = v => { const b = BRANCHES[v.branch];
     return `<article class="invoice"><header><b>${esc(b.name)}</b>${badge(bName(v.branch))}</header><ul>${v.lines.map(l => `<li><div><b>${esc(nameOf(l.c))}</b><small>${esc(l.c)} · ${num(l.q)} ${esc(unitOf(l.c))} × ${rp(l.p)}</small><small class="pick">${l.wh.map(([g, n]) => `<span>${esc(g)} ×${num(n)}</span>`).join('')}</small></div><b>${rp(l.q * l.p)}</b></li>`).join('')}</ul>
       <dl>${b.ppn ? `<dt>DPP</dt><dd>${rp(v.dpp)}</dd><dt>PPN 11%</dt><dd>${rp(v.ppn)}</dd>` : ''}<dt><b>Total</b>${b.ppn ? ` <small>${t('termasuk PPN 11%', 'includes 11% PPN')}</small>` : ''}</dt><dd><b>${rp(v.total)}</b></dd></dl></article>` };
@@ -361,7 +367,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     const head = card('', `<div class="dhead">${btn('close', t('Kembali', 'Back'), { cls: 'back', id: 'o-back' })}<div><h3>${o.id}</h3><small>${when(o.at)}</small></div>${statusBadge(o.id)}</div>
       ${o.dup ? `<p class="alert">${t('Nomor pesanan ini dipakai lebih dari satu kali. Hubungi pelanggan sebelum memproses.', 'This order number is used more than once. Contact the customer before processing.')}</p>` : ''}
       <dl class="who"><dt>${t('Pelanggan', 'Customer')}</dt><dd><button type="button" class="linklike" data-act="customer" data-arg="${esc(o.uid)}" id="o-customer">${esc(o.name || '-')}</button></dd><dt>${t('Telepon', 'Phone')}</dt><dd>${esc(o.phone || '-')}</dd><dt>${t('Alamat', 'Address')}</dt><dd>${esc([o.address, o.city].filter(Boolean).join(', ') || '-')}</dd>
-      <dt>${t('Pengiriman', 'Delivery')}</dt><dd>${o.delivery === 'pickup' ? t('Ambil sendiri', 'Pick up') : t('Dikirim', 'Shipped')}</dd>${o.note ? `<dt>${t('Catatan', 'Note')}</dt><dd>${esc(o.note)}</dd>` : ''}${rec.resi ? `<dt>${t('Nomor resi', 'Tracking number')}</dt><dd>${esc(rec.resi)}</dd>` : ''}${rec.via === 'midtrans' ? `<dt>${t('Dibayar lewat', 'Paid through')}</dt><dd>Midtrans ${esc(rec.payType || '')} · ${when(rec.paidAt)}</dd>` : ''}</dl>
+      <dt>${t('Pengiriman', 'Delivery')}</dt><dd>${o.delivery === 'pickup' ? t('Ambil sendiri', 'Pick up') : t('Dikirim', 'Shipped')}</dd>${o.note ? `<dt>${t('Catatan', 'Note')}</dt><dd>${esc(o.note)}</dd>` : ''}<dt>Faktur pajak</dt><dd>${o.tax ? `${t('Ya', 'Yes')} · NPWP ${esc(o.tax.npwp)} · ${esc(o.tax.name)} · ${esc(o.tax.address)}` : t('Tidak, atas nama CASH', 'No, made out to CASH')}</dd>${rec.resi ? `<dt>${t('Nomor resi', 'Tracking number')}</dt><dd>${esc(rec.resi)}</dd>` : ''}${rec.via === 'midtrans' ? `<dt>${t('Dibayar lewat', 'Paid through')}</dt><dd>Midtrans ${esc(rec.payType || '')} · ${when(rec.paidAt)}</dd>` : ''}</dl>
       ${table('', [t('Barang', 'Item'), t('Jumlah', 'Qty'), t('Harga pesanan', 'Order price'), t('Harga toko kini', 'Shop price now'), 'Subtotal'], lines)}
       <p class="total"><span>${t('Total pesanan', 'Order total')}</span><b>${rp(o.total)}</b></p>
       ${o.delivery === 'ship' && ship !== null ? `<p class="total"><span>${t('Ongkos kirim', 'Shipping')}</span><b>${rp(ship)}</b></p><p class="total"><span>${t('Total dengan ongkir', 'Total with shipping')}</span><b>${rp(due)}</b></p>` : ''}
@@ -380,12 +386,12 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
       const p = plan(o), short = p.short.length;
       invoicing = card(t('Pembagian invoice', 'Invoice split'), `${prioHTML('order', p.prio, p.mode, busy)}
         ${short ? `<div class="alert" role="alert"><b>${t('Stok tidak cukup, invoice belum bisa dibuat.', 'Not enough stock, invoices cannot be created yet.')}</b><ul>${p.short.map(s => `<li>${esc(s.c)} ${esc(nameOf(s.c))}: ${t('kurang', 'short by')} ${num(s.q)} ${esc(unitOf(s.c))}</li>`).join('')}</ul></div>` : ''}
-        <div class="invoices">${p.invoices.map(invoiceCard).join('')}</div>
+        ${fakturAlert(o, p.invoices)}<div class="invoices">${p.invoices.map(invoiceCard).join('')}</div>
         ${st === 'paid' ? btn('invoice', S.o.busy === 'invoice' ? t('Menyimpan...', 'Saving...') : t('Buat invoice', 'Create invoices'), { cls: 'primary', off: busy || !!short || changed || o.dup || rec.test || !ready, id: 'o-invoice' }) : `<p class="muted">${t('Pratinjau. Tandai lunas untuk membuat invoice.', 'Preview. Mark as paid to create invoices.')}</p>`}`);
     } else if (saved) {
       const qty = sum(saved.invoices, v => sum(v.lines, l => l.q)), value = sum(saved.invoices, v => v.total);
       invoicing = card(t('Invoice', 'Invoices'), `${qty !== sum(o.items, x => x.q) || value !== o.total ? `<p class="alert">${t('Pesanan pelanggan sekarang berbeda dari invoice yang tersimpan.', 'The customer order now differs from the saved invoices.')}</p>` : ''}
-        <div class="invoices">${saved.invoices.map(invoiceCard).join('')}</div>${st === 'cancelled' ? '' : `<div class="row">${btn('erp', t('Salin untuk ERP', 'Copy for ERP'), { cls: 'primary', id: 'o-erp' })}${S.downloads ? btn('csv', t('Unduh CSV', 'Download CSV'), { id: 'o-csv' }) : ''}${btn('picklist', t('Salin daftar ambil', 'Copy pick list'), { id: 'o-pick' })}</div>
+        ${fakturAlert(o, saved.invoices)}<div class="invoices">${saved.invoices.map(invoiceCard).join('')}</div>${st === 'cancelled' ? '' : `<div class="row">${btn('erp', t('Salin untuk ERP', 'Copy for ERP'), { cls: 'primary', id: 'o-erp' })}${S.downloads ? btn('csv', t('Unduh CSV', 'Download CSV'), { id: 'o-csv' }) : ''}${btn('picklist', t('Salin daftar ambil', 'Copy pick list'), { id: 'o-pick' })}</div>
         ${S.o.manual ? field('o-manual', t('Salin manual dari kotak ini', 'Copy manually from this box'), `<textarea id="o-manual" readonly rows="8">${esc(S.o.manual)}</textarea>`) : ''}
         <p class="muted">${S.stockLive ? t('Impor hasil ekspor ini ke ERP. Sampai ada di ERP, barangnya tetap dikurangi dari stok toko.', 'Import this export into the ERP. Until the ERP has it, these items stay deducted from the shop stock.') : t('ERP belum terhubung langsung: hasil ekspor inilah yang diimpor.', 'The ERP is not connected live yet: this export is what gets imported.')}</p>
         ${!S.stockLive || !ALLOCATED.includes(st) ? '' : rec.erp ? badge(t('Sudah masuk ERP', 'In the ERP'), 's-paid') : btn('inerp', t('Sudah masuk ERP', 'It is in the ERP'), { off: busy || !ready, id: 'o-inerp' })}`}`);
@@ -397,7 +403,8 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     const cancel = st === 'done' || st === 'cancelled' ? '' : S.o.ask === 'cancel'
       ? confirmRow(t('Batalkan pesanan ini?', 'Cancel this order?') + (SOLD.includes(st) ? ' ' + t('Pembayaran sudah diterima, pengembalian dana diurus terpisah.', 'Payment was received; handle the refund separately.') : ''), 'cancel', 'unask', t('Ya, batalkan', 'Yes, cancel it'), { busy, danger: true })
       : btn('ask', t('Batalkan pesanan', 'Cancel order'), { cls: 'text-red', arg: 'cancel', off: busy || !ready, id: 'o-cancel' });
-    return head + shipForm + action + invoicing + (next || cancel ? card('', next + cancel, 'actions') : '');
+    const toErp = S.erp && saved && ALLOCATED.includes(st) && !rec.test && !o.dup ? erpCard.html(o, saved, rec) : '';
+    return head + shipForm + action + invoicing + toErp + (next || cancel ? card('', next + cancel, 'actions') : '');
   }
   function openOrder(id) {
     if (S.o.sel !== id) Object.assign(S.o, { sel: id, prio: null, mode: '', ask: '', resi: '', ship: null, manual: '' });
@@ -437,11 +444,11 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
 
   // ---- exports of a saved split: one line per warehouse
   const exportLines = v => v.lines.flatMap(l => l.wh.map(([warehouse, qty]) => ({ item_code: l.c, name: nameOf(l.c), qty, unit: unitOf(l.c), price: l.p, warehouse })));
-  const erpJSON = (o, saved) => JSON.stringify({ source: 'WEBSITE', channel: 'Website orders', order_no: o.id, order_date: day(o.at), customer: { name: o.name, phone: o.phone, address: o.address, city: o.city }, delivery: o.delivery, notes: o.note,
+  const erpJSON = (o, saved) => JSON.stringify({ source: 'WEBSITE', channel: 'Website orders', order_no: o.id, order_date: day(o.at), customer: { name: o.name, phone: o.phone, address: o.address, city: o.city }, tax: o.tax ?? null, delivery: o.delivery, notes: o.note,
     documents: saved.invoices.map(v => ({ type: 'SI', branch: v.branch, ref: `${o.id}/${v.branch}`, price_includes_ppn: BRANCHES[v.branch].ppn, lines: exportLines(v), total: v.total })) }, null, 2);
   function csv(o, saved) {
-    const head = ['order_no', 'order_date', 'branch', 'ref', 'item_code', 'name', 'qty', 'unit', 'price', 'warehouse', 'line_total', 'customer', 'phone', 'address', 'city', 'delivery', 'notes'];
-    return toCSV(head, saved.invoices.flatMap(v => exportLines(v).map(l => [o.id, day(o.at), v.branch, `${o.id}/${v.branch}`, l.item_code, l.name, l.qty, l.unit, l.price, l.warehouse, l.qty * l.price, o.name, o.phone, o.address, o.city, o.delivery, o.note])));
+    const head = ['order_no', 'order_date', 'branch', 'ref', 'item_code', 'name', 'qty', 'unit', 'price', 'warehouse', 'line_total', 'customer', 'phone', 'address', 'city', 'delivery', 'notes', 'npwp', 'tax_name', 'tax_address'];
+    return toCSV(head, saved.invoices.flatMap(v => exportLines(v).map(l => [o.id, day(o.at), v.branch, `${o.id}/${v.branch}`, l.item_code, l.name, l.qty, l.unit, l.price, l.warehouse, l.qty * l.price, o.name, o.phone, o.address, o.city, o.delivery, o.note, o.tax?.npwp, o.tax?.name, o.tax?.address])), ['npwp']);
   }
   async function download(filename, data) { try { await S.downloads.save({ filename, data }) } catch (e) { toast(t('Gagal mengunduh: ', 'Download failed: ') + e.message) } }
   const pickList = (o, saved) => [`*${t('Daftar ambil', 'Pick list')} ${o.id}*`, ...saved.invoices.flatMap(v => {
@@ -490,7 +497,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
   }
   function customerHTML(c) {
     const rows = [[t('Nama', 'Name'), c.name], ['WhatsApp', c.phone], ['Email', c.email], [t('Jenis kelamin', 'Gender'), labelOf(GENDERS, c.gender)],
-      [t('Tanggal lahir', 'Date of birth'), c.birth && `${c.birth} (${c.age} ${t('tahun', 'years')})`], [t('Jenis pelanggan', 'Customer type'), labelOf(TYPES, c.type)], [t('Perusahaan', 'Company'), c.company], ['NPWP', c.npwp],
+      [t('Tanggal lahir', 'Date of birth'), c.birth && `${c.birth} (${c.age} ${t('tahun', 'years')})`], [t('Jenis pelanggan', 'Customer type'), labelOf(TYPES, c.type)], [t('Perusahaan', 'Company'), c.company], ['NPWP', c.npwp], [t('Nama sesuai NPWP', 'Name on the NPWP'), c.taxName], [t('Alamat sesuai NPWP', 'Address on the NPWP'), c.taxAddress],
       [t('Alamat', 'Address'), c.address], [t('Kecamatan', 'District'), c.district], [t('Kota/Kabupaten', 'City/Regency'), c.city], [t('Provinsi', 'Province'), c.province], [t('Kode pos', 'Postal code'), c.postal]].map(([l, v]) => [l, esc(v || '-')]);
     rows.push([t('Lokasi peta', 'Map location'), c.maps ? `<a href="${esc(c.maps)}" target="_blank" rel="noopener noreferrer">${t('Buka peta', 'Open map')}</a>` : '-'],
       [t('Jumlah pesanan', 'Orders'), num(c.orders.length)], [t('Total dibayar', 'Paid total'), rp(c.spent)], [t('Pesanan terakhir', 'Last order'), c.last ? when(c.last.at) : '-']);
@@ -513,8 +520,8 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
   }
   function openCustomer(id) { S.c.sel = id; show('customers'); toDetail() }
   function customerCSV() {
-    const head = ['name', 'phone', 'email', 'gender', 'birth', 'age', 'type', 'company', 'npwp', 'address', 'district', 'city', 'province', 'postal', 'maps', 'promo', 'consent_at', 'orders', 'paid_total', 'last_order', 'has_profile'];
-    return toCSV(head, filtered(people()).map(c => [c.name, c.phone, c.email, c.gender, c.birth, c.age ?? '', c.type, c.company, c.npwp, c.address, c.district, c.city, c.province, c.postal, c.maps, c.promo ? 'yes' : 'no', c.consentAt || '', c.orders.length, c.spent, day(c.last?.at), c.profile ? 'yes' : 'no']), ['phone', 'npwp', 'postal']);
+    const head = ['name', 'phone', 'email', 'gender', 'birth', 'age', 'type', 'company', 'npwp', 'tax_name', 'tax_address', 'address', 'district', 'city', 'province', 'postal', 'maps', 'promo', 'consent_at', 'orders', 'paid_total', 'last_order', 'has_profile'];
+    return toCSV(head, filtered(people()).map(c => [c.name, c.phone, c.email, c.gender, c.birth, c.age ?? '', c.type, c.company, c.npwp, c.taxName, c.taxAddress, c.address, c.district, c.city, c.province, c.postal, c.maps, c.promo ? 'yes' : 'no', c.consentAt || '', c.orders.length, c.spent, day(c.last?.at), c.profile ? 'yes' : 'no']), ['phone', 'npwp', 'postal']);
   }
 
   // ==== products and prices
@@ -773,6 +780,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     <div class="errors"></div><nav class="jump" aria-label="${t('Lompat ke bagian', 'Jump to section')}" hidden></nav><div class="panel"></div><dialog aria-labelledby="ph-title"></dialog>`;
   const panel = $('.panel', root), jump = $('.jump', root), bar = jumpBar(jump);
   const sync = syncView({ btn, card, table, td, badge, empty, confirmRow, field, opts, when, setHTML, soon, active: () => !dead && S.tab === 'sync' });
+  const erpCard = erpSend({ btn, card, badge, confirmRow, field, opts, soon, sent: (id, erpDocs) => S.ostate.set(id, { ...S.ostate.get(id), erpDocs }) });
   const SHELL = { orders: shellOrders, customers: shellCustomers, products: shellProducts, brands: shellGroups('brand'), cars: shellGroups('model'), stock: shellStock };
   const PAINT = { home: paintHome, orders: paintOrders, customers: paintCustomers, products: paintProducts, brands: paintGroups('brand'), cars: paintGroups('model'), stock: paintStock, sync: sync.paint, settings: paintSettings };
   function paint() {
@@ -816,11 +824,12 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     cancel: () => { const id = S.o.sel; orderAction('cancel', () => setStatus(id, 'cancelled')) },
     inerp: () => markInErp(S.o.sel),
     ...sync.act,
+    ...erpCard.act,
     erp: () => copy(erpJSON(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
     picklist: () => copy(pickList(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
     csv: () => download(S.o.sel + '.csv', csv(S.orders.get(S.o.sel), S.inv.get(S.o.sel))),
     move: arg => {
-      const [scope, b, dir] = arg.split(':'), base = scope === 'set' ? (S.draft || S.settings).prio : S.o.prio || S.settings.prio, prio = [...base], n = prio.indexOf(b), m = n + +dir;
+      const [scope, b, dir] = arg.split(':'), base = scope === 'set' ? (S.draft || S.settings).prio : prioOf(S.orders.get(S.o.sel)), prio = [...base], n = prio.indexOf(b), m = n + +dir;
       if (m < 0 || m >= prio.length) return;
       [prio[n], prio[m]] = [prio[m], prio[n]];
       if (scope === 'set') S.draft = { mode: S.settings.mode, ...S.draft, prio }; else S.o.prio = prio;
@@ -861,6 +870,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
     else if (d.pick) { el.checked ? S.picked.add(d.pick) : S.picked.delete(d.pick); S.pending = null; paintConfirm(); paint() }
     else if ('pickpage' in d) { for (const c of pageKeys(S.f)) el.checked ? S.picked.add(c) : S.picked.delete(c); S.pending = null; paintConfirm(); paint() }
     else if ('slot' in d) sync.setSlot(d.slot, el.value);
+    else if ('erpcus' in d) erpCard.choose(el.value);
     else if ('scope' in d) { S.scope = el.value; S.pending = null; paintConfirm() }
     else if ('stockfile' in d) { if (el.files[0]) loadReport(el.files[0]) }
     else if ('phfile' in d) { if (el.files[0]) loadPhoto(el.files[0]) }
@@ -890,6 +900,7 @@ export async function mountSeller(root, { db, uid, demo, payment }) {
   watch('catalog', () => loadItems().then(fresh => { if (!fresh || dead) return; // the sync changed items or prices
     applyPrices(S.over); if (S.chunkOf.size) applyStock(totals(S.stock)); refilter(S.f); refilter(S.k); soon() }, e => console.warn(e)));
   for (const k of ['assets', 'downloads']) Promise.resolve(P[k]).then(v => { if (v && !dead) { S[k] = v; soon() } });
+  Promise.resolve(erp).then(v => { if (!dead) { S.erp = v; soon() } });
   Promise.resolve(payment).then(v => { if (!dead) { S.payment = v; soon() } });
   show(location.hash === '#sync' ? 'sync' : 'home');
 

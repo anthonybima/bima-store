@@ -177,7 +177,7 @@ describe('orders and customer data', () => {
     const { profile } = saved.body;
     assert.deepEqual([profile.name, profile.phone, profile.npwp, profile.admin], ['Ani', '6281200001111', '012345678901000', undefined]);
     const personal = (await c.call('PUT', '/api/me', { type: 'personal' })).body.profile;
-    assert.deepEqual([personal.company, personal.npwp, personal.email], ['', '', 'ani@example.com']);
+    assert.deepEqual([personal.company, personal.npwp, personal.email], ['', '012345678901000', 'ani@example.com']);
   });
 
   test('delete me removes the profile and keeps the orders', async () => {

@@ -16,9 +16,14 @@ Serve HTTPS: the cookies are `Secure` outside `DEV=1`.
 ## Live sync
 Every 5 minutes, or with *Sinkronkan sekarang* in the seller tab *Sinkronisasi*. `public-shop/data/catalog.json` stays as
 built; only new or changed rows are kept in the database and served at `/api/items`.
-- **ERP** (`ERP_TOKEN`): items and branch stock, read only. A much smaller answer is held until accepted.
+- **ERP** (`ERP_TOKEN`): items and branch stock are only read. A much smaller answer is held until accepted.
   Website orders stay deducted from the stock until their invoices are found in the ERP (order number in the reference
   or notes of a posted sales invoice of each branch), or the seller presses *Sudah masuk ERP*.
+- **Faktur pajak and *Kirim ke ERP*** (also `ERP_TOKEN`): the checkout can ask for a tax invoice (NPWP, name, address).
+  After the branch invoices are saved, the order detail posts them as ERP sales invoices: a faktur order goes to the
+  customer with that NPWP (else a new one, or a similar name the seller picks), any other order to *CASH*. The ERP is
+  searched by reference (`order/branch`) before anything is created, so trying again is safe. Shipping is only noted.
+  The token's ERP user needs the right to create customers and sales invoices.
 - **Shopee** (`SHOPEE_PARTNER_ID`, `SHOPEE_PARTNER_KEY`): connect each shop and choose which store it is. Prices are the
   normal price of the listing whose SKU names one item code; a price set by the seller always wins. A drop of more than
   40% or a rise of more than 100% waits for the seller.
